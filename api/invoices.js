@@ -816,11 +816,18 @@ async function digest(req, res) {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const [stats, snap, settings] = await Promise.all([
     store.digestStats(sql, tenant.id, { since }),
-    store.healthSnapshot(sql, tenant.id),
+    // Best-effort: a failed health read must never cost the Monday email —
+    // buildDigest falls back to the checks it derives from the stats.
+    store.healthSnapshot(sql, tenant.id).catch(() => null),
     getSettings('invoice_capture').catch(() => ({})),
   ]);
   // The same health conditions the mid-week alert would raise, said once on Monday.
-  const health = evaluateAlerts(snap, { quietDays: Number(settings.alertQuietDays), providerAuthFailed: false }).map((c) => c.text);
+  let health;
+  if (snap) {
+    try {
+      health = evaluateAlerts(snap, { quietDays: Number(settings.alertQuietDays), providerAuthFailed: false }).map((c) => c.text);
+    } catch { health = undefined; }
+  }
   const jobs = await readJobs();
   const label = (row) => { const j = jobs.find((x) => x && x.id === row.matchedJobId); return j ? `${j.code ? `${j.code} · ` : ''}${j.name || j.id}` : row.matchedJobId; };
   const base = process.env.APP_BASE_URL || 'https://buhlos.com';

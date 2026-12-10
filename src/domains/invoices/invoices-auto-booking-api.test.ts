@@ -282,6 +282,19 @@ describe("the Monday digest", () => {
     expect(sent[0]!.text).toContain("could not be read after three attempts");
     expect(sent[0]!.text).toContain("No supplier email has arrived for 12 days");
   });
+  it("still sends when the health read fails — falling back to the stats' own checks", async () => {
+    store.invoices.push({ ...(await (store.createInvoice as (...a: unknown[]) => Promise<Record<string, unknown>>)(null, "t", { source: "upload" })), status: "failed" } as never);
+    const realSnapshot = store.healthSnapshot;
+    store.healthSnapshot = (async () => { throw new Error("db down"); }) as typeof store.healthSnapshot;
+    try {
+      const r = await call({ query: { action: "digest" }, cron: true });
+      expect(r.body).toMatchObject({ sent: true });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.text).toContain("could not be read");
+    } finally {
+      store.healthSnapshot = realSnapshot;
+    }
+  });
   it("goes to the invoice list, not the timesheet list, once the owner sets one (2026-09-28)", async () => {
     settings({ emailRecipients: "Thomas@example.com, not-an-email; oskar@example.com" });
     const r = await call({ query: { action: "digest" }, cron: true });
