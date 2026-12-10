@@ -70,7 +70,7 @@ const REGISTRY = {
     description: 'Mirror blob writes into Supabase per migrated domain (#152).',
     default: false,
     target: 'global',
-    expires: '2026-11-30',
+    expires: '2027-01-31',
   },
   // Jobs/tasks STRUCTURE dual-write (J8): when on, a jobs.json structure write
   // (create / edit / bulk-edit / publish) ALSO mirrors that ONE job's
@@ -288,7 +288,7 @@ const REGISTRY = {
     description: 'Show the active-flags readout card on /command-centre (admin tier only).',
     default: false,
     target: 'admin-tier',
-    expires: '2026-11-30',
+    expires: '2027-01-31',
   },
 
   // Daily ServiceM8 → BuhlOS job sync. A cron pulls the active 'Work Order'
@@ -396,7 +396,7 @@ const REGISTRY = {
     description: 'Per-job materials SPEND ledger on the admin job hub (owner pull 2026-08-23) — date/supplier/amount ex GST typed by the office, feeding the Money card\'s Materials figure via api/job-profitability (materialSource ledger). api/job-materials + the Materials card. Admin-tier. Dark.',
     default: false,
     target: 'admin-tier',
-    expires: '2026-11-30',
+    expires: '2027-01-31',
   },
 
   // Supplier-invoice capture (docs/invoice-capture.md): supplier invoices the

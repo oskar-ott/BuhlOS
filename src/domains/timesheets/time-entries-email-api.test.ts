@@ -331,6 +331,18 @@ describe("recipient list (GET/PUT /api/time-entries-email)", () => {
 });
 
 describe("GET ?fromDate&toDate — was this period already emailed?", () => {
+  // The lookup only searches the period's month through the next three (a pay
+  // week is emailed within days), and the send is journalled at "now". Pin
+  // now to just after the fixed August period, or the test expires once the
+  // real clock passes November (it did, 2026-12).
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-11T00:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("answers null before any send, then the journalled send (who, when, to whom)", async () => {
     seedRecipients(["tia@example.com"]);
     seedEntry("u_mick", FROM);
