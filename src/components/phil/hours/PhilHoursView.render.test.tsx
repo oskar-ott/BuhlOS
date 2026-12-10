@@ -11,6 +11,7 @@ import { PhilHoursView, type PhilHoursViewProps } from "./PhilHoursView";
 import { FindJobSheet } from "./FindJobSheet";
 import { autoSplitOT } from "@/domains/timesheets/service";
 import type { TimeEntry } from "@/domains/timesheets/types";
+import { withWorkPlaces } from "@/domains/timesheets/work-places";
 
 /**
  * SSR smoke for the Hours screen (docs/phil-hours.md). renderToString gives
@@ -241,5 +242,186 @@ describe("FindJobSheet — leave days are never jobs", () => {
     expect(list).not.toContain("TAFE");
     expect(html).not.toContain('data-testid="hours-leave-group"');
     expect(html).not.toMatch(/data-testid="hours-leave-(sick|holiday|tafe)"/);
+  });
+});
+
+describe("PhilHoursView — Office and Workshop (owner pull 2026-11-06)", () => {
+  const withPlaces = withWorkPlaces([JOBS[0]!]);
+
+  it("offers Office and Workshop after the worker's job, which still picks itself", () => {
+    const html = render({ jobs: withPlaces });
+    expect(html).toContain('data-testid="hours-job-chip-bondi"');
+    expect(html).toContain('data-testid="hours-job-chip-place:office"');
+    expect(html).toContain('data-testid="hours-job-chip-place:workshop"');
+    expect(html.indexOf("hours-job-chip-bondi")).toBeLessThan(
+      html.indexOf("hours-job-chip-place:office")
+    );
+    expect(html).toContain("Bondi switchboard · sends to the office");
+    // Two places count as choices, so a split day is on offer even with one job.
+    expect(html).toContain("hours-action-split");
+  });
+
+  it("names a Workshop day and a split Office day on the week rows, and remembers the last pick", () => {
+    const html = render({
+      jobs: withPlaces,
+      entries: [
+        entry({ date: "2026-10-12", allocations: [{ jobId: "place:workshop", hours: 7.6 }] }),
+        entry({
+          date: "2026-10-13",
+          allocations: [
+            { jobId: "place:office", hours: 4 },
+            { jobId: "bondi", hours: 3.6 },
+          ],
+        }),
+      ],
+    });
+    expect(words(html)).toContain("Workshop");
+    expect(words(html)).toContain("Workshop · tap to change");
+    expect(words(html)).toContain("Office + Bondi switchboard · tap to change");
+    // The last day logged was mostly Office, so Office is picked and says so.
+    expect(words(html)).toContain("Office Last time");
+    expect(words(html)).toContain("Office · sends to the office");
+    expect(html).not.toContain("place:office ");
+    expect(html).not.toContain("no longer on");
+  });
+});
+
+describe("PhilHoursView — a long job list stays compact (owner pull 2026-11-09)", () => {
+  const many = withWorkPlaces(
+    Array.from({ length: 14 }, (_, i) => ({
+      id: `job${String(i).padStart(2, "0")}`,
+      name: `Job ${String.fromCharCode(65 + i)}`,
+      address: `${i + 1} Test St`,
+    }))
+  );
+
+  it("shows the last job, the recent ones and the places — the rest wait in Find another job", () => {
+    const html = render({
+      jobs: many,
+      entries: [
+        entry({ date: "2026-10-09", allocations: [{ jobId: "job10", hours: 7.6 }] }),
+        entry({ date: "2026-10-08", allocations: [{ jobId: "job12", hours: 7.6 }] }),
+      ],
+    });
+    const chips = html.match(/data-testid="hours-job-chip-[^"]+"/g) ?? [];
+    expect(chips).toEqual([
+      'data-testid="hours-job-chip-job10"',
+      'data-testid="hours-job-chip-job12"',
+      'data-testid="hours-job-chip-job00"',
+      'data-testid="hours-job-chip-job01"',
+      'data-testid="hours-job-chip-place:office"',
+      'data-testid="hours-job-chip-place:workshop"',
+    ]);
+    expect(words(html)).toContain("10 more jobs · search");
+  });
+
+  it("a short job list shows every job and no 'more' line", () => {
+    const html = render({ jobs: withWorkPlaces(JOBS) });
+    expect(html).toContain('data-testid="hours-job-chip-bondi"');
+    expect(html).toContain('data-testid="hours-job-chip-mascot"');
+    expect(html).not.toContain("hours-find-job-more");
+  });
+});
+
+describe("PhilHoursView — a day sent back last week leads this week (P9)", () => {
+  it("shows the fix line on This week for a sent-back day in an earlier week", () => {
+    const html = render({
+      entries: [entry({ date: "2026-10-08", status: "rejected", rejectedReason: "Wrong job" })],
+    });
+    expect(html).toContain('data-testid="hours-fix-line"');
+    expect(words(html)).toContain("1 day needs fixing · Thu 8 Oct");
+  });
+});
+
+describe("Change the job on a waiting day (owner pull 2026-11-09)", () => {
+  // Static imports keep the render-test pattern; the sheets render open.
+  it("the day detail offers Change the job for a one-job waiting day, not for an approved one", async () => {
+    const { DayDetailSheet } = await import("./DayDetailSheet");
+    const base = {
+      open: true,
+      onClose: () => {},
+      jobs: JOBS,
+      jobsError: false,
+      onChangeHours: () => {},
+      onSaveNote: () => {},
+      onSendDraft: () => {},
+    };
+    const waiting = renderToString(
+      createElement(DayDetailSheet, {
+        ...base,
+        entry: entry({ date: "2026-10-13" }),
+        onChangeJob: () => {},
+      })
+    );
+    expect(waiting).toContain('data-testid="hours-change-job"');
+    expect(words(waiting)).toContain("Change the job or split the day");
+    const approved = renderToString(
+      createElement(DayDetailSheet, {
+        ...base,
+        entry: entry({ date: "2026-10-13", status: "approved" }),
+        onChangeJob: null,
+      })
+    );
+    expect(approved).not.toContain('data-testid="hours-change-job"');
+  });
+
+  const sheetBase = {
+    open: true,
+    onClose: () => {},
+    jobs: JOBS,
+    canLogTafe: false,
+    onFindJob: () => {},
+    onSend: () => {},
+  };
+
+  it("a waiting one-job day opens the change sheet: job chips, Split jobs, leave — no office reason", async () => {
+    const { FixSheet } = await import("./FixSheet");
+    const html = renderToString(
+      createElement(FixSheet, {
+        ...sheetBase,
+        mode: "change",
+        entry: entry({ date: "2026-10-13" }),
+      })
+    );
+    expect(words(html)).toContain("Change Tuesday");
+    expect(html).not.toContain('data-testid="hours-fix-reason"');
+    expect(html).toContain('data-testid="hours-job-chip-mascot"');
+    expect(html).toContain('data-testid="hours-fix-split"');
+    expect(words(html)).toContain("Spread the hours over two or more jobs");
+    expect(html).toContain("Sick day");
+    expect(words(html)).toContain("Nothing changed yet");
+  });
+
+  it("a sent-back one-job day can be split (owner pull 2026-11-09)", async () => {
+    const { FixSheet } = await import("./FixSheet");
+    const html = renderToString(
+      createElement(FixSheet, {
+        ...sheetBase,
+        entry: entry({ date: "2026-10-13", status: "rejected", rejectedReason: "Half at Mascot" }),
+      })
+    );
+    expect(html).toContain('data-testid="hours-fix-reason"');
+    expect(html).toContain('data-testid="hours-fix-split"');
+  });
+
+  it("a split day can go back to one job: chips show, none picked", async () => {
+    const { FixSheet } = await import("./FixSheet");
+    const html = renderToString(
+      createElement(FixSheet, {
+        ...sheetBase,
+        mode: "change",
+        entry: entry({
+          date: "2026-10-13",
+          allocations: [
+            { jobId: "bondi", hours: 4 },
+            { jobId: "mascot", hours: 3.6 },
+          ],
+        }),
+      })
+    );
+    expect(words(html)).toContain("Pick one job to put the whole day on it");
+    expect(html).toContain('data-testid="hours-job-chip-bondi"');
+    expect(html).not.toContain('aria-checked="true"');
+    expect(html).not.toContain('data-testid="hours-fix-hours"');
   });
 });

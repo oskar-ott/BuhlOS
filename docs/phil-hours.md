@@ -54,6 +54,58 @@ or concepts. Payloads come from the existing builders in `service.ts` and
 - **Jobs are never fixed.** Every worker can change the job for the day they're
   logging (one job → a field with Change ›; several → chips). A pick applies to
   the picked day only.
+- **Office and Workshop** (owner pull 2026-11-06 — "there's no job for that,
+  and it wouldn't make sense to set one up"). Two places that are not jobs sit
+  last in the job chips, before Find another job, for every worker. They are
+  picked, remembered ("Last time") and split ("4h Workshop + 3h 36m Smith St")
+  exactly like a job, and pay as ordinary hours. They are not leave (P12 is
+  untouched: leave still never sits beside jobs). Because they are always
+  offered, every worker now sees chips, and a worker's one real job still
+  picks itself (`soleJobId`). UI slot (P10): two chips inside the existing job
+  choice, no new decision. Mechanics: reserved allocation ids `place:office` /
+  `place:workshop` (`src/domains/timesheets/work-places.ts`, server twin
+  `api/_lib/work-places.js`). They are not in jobs.json, pass the live-job
+  check, are named "Office" / "Workshop" on every hours, payroll and export
+  surface, never count on job-scoped reads (job hub, profitability), and
+  mirror to Postgres as "no job" (Blob keeps the place, as with day types).
+- **At most four job chips** (owner pull 2026-11-09 — "the jobs saturating the
+  screen when you click on hours"). The chips sit in the sticky log panel, so
+  one chip per job let a long job list cover the week. The chips now show the
+  last job, then the jobs logged most recently, then the rest by name — four
+  real jobs at most, plus Office and Workshop. The picked job and (in Fix) the
+  sent job always show. Find another job says how many are left ("12 more jobs
+  · search") and still lists every job with search. Rule: `chipJobs` /
+  `CHIP_JOB_LIMIT` in `hours-view.ts`. UI slot (P10): removes chips from the
+  existing job choice; adds one count line to the existing Find chip. Real
+  count only (P7).
+- **Every sent-back day leads This week** (owner pull 2026-11-09, restoring
+  P9). The fix line counts every Fix-needed day still inside the 14-day window,
+  not just this week's. An earlier week's day reads with its date ("1 day needs
+  fixing · Thu 5 Nov"). The line is a button that opens the oldest one's Fix
+  sheet. Before, a day sent back last week showed only inside Earlier weeks.
+- **On Earlier weeks the log panel steps aside** until an earlier day is picked
+  (or a save result is showing), so it no longer covers the list (and its Fix
+  button) with this week's Monday. UI slot (P10): none added.
+- **A worker corrects their own day while it waits** (owner pull 2026-11-09 —
+  "they should be able to change it", then "fix it and audit for other
+  mistakes"). A day still Waiting on the office offers "Change the job or split
+  the day" in its day detail, under "Change these hours". It opens the Fix
+  sheet in `mode="change"` (no office reason; "Send changed Tuesday · The
+  office sees this instead"): job chips, Find another job, Sick day /
+  Holiday, Split jobs, and the hours. The same sheet, sent back by the office,
+  is the Fix sheet. Both now cover every correction:
+  - another job (one-job day);
+  - **a one-job day split across jobs** (before: Split jobs only showed for a
+    day that was already split);
+  - **a split day back onto one job** (pick a chip; before: impossible);
+  - a job day to sick day / holiday, or back.
+  Payloads are the existing `buildResubmitPayload` /
+  `buildSplitResubmitPayload` / `buildDayTypeResubmitPayload`, which the
+  server already accepts on a waiting day. Approved days stay locked. UI slot
+  (P10): one row in the existing day-detail sheet.
+- **Still needs the office:** a day logged on the **wrong date** (no delete, no
+  move — owner ruling), and changing an **approved** day (locked for pay; the
+  office reopens it).
 - **No delete.** The day-detail sheet says: "Logged days can't be deleted.
   Change the hours instead, or ask the office."
 - **No promises**: no "you'll be notified", no approval ETAs, no reviewer
@@ -98,7 +150,7 @@ catches up, so the row never vanishes on refresh.
 
 Standard day 1 · Mon–Fri catch-up 5 · +1h OT 3 (Custom or OT → chip → Send) ·
 log on a different listed job 2 · sick day 2 · fix a wrong job 3 (Fix → chip →
-Send).
+Send) · change the job on a waiting day 4 (day → Change the job or split the day → chip → Send).
 
 ## Arrival
 

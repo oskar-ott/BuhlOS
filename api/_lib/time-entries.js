@@ -10,6 +10,7 @@ const { put, list, del } = require('@vercel/blob');
 const blobLib = require('./blob');
 const { readBlob, writeBlob, deleteBlob } = blobLib;
 const { acceptsHours } = require('./job-lifecycle');
+const { isWorkPlaceId } = require('./work-places');
 const { mirrorTimeEntry, mirrorTimeEntryDelete } = require('./hours-mirror');
 const { recordMirrorDrift } = require('./mirror-drift'); // DWD-04: surface Blob-ok/PG-fail drift
 const { listUserEntriesFromPgIfEnabled } = require('./hours-read');
@@ -143,7 +144,8 @@ function validateEntryShape(body, options = {}) {
  * allocation jobId is missing from jobs.json or sits in a non-active state
  * (draft / archived), else null.
  *
- * A null jobId PASSES here (legacy + overhead entries predate attribution) —
+ * A null jobId PASSES here (legacy + overhead entries predate attribution), and
+ * so do the Office / Workshop place ids (api/_lib/work-places.js) —
  * callers that must forbid a null job say so themselves, as the field self-edit
  * path in api/time-entries.js does.
  *
@@ -151,8 +153,10 @@ function validateEntryShape(body, options = {}) {
  * and api/time-entries-amend-approve.js. Never a second copy of the rule.
  */
 async function inactiveJobAllocationError(allocations) {
+  // Office / Workshop (api/_lib/work-places.js) are not jobs and always take
+  // hours — only real job ids are checked against jobs.json.
   const allocJobIds = [...new Set(
-    (allocations || []).map((a) => a && a.jobId).filter(Boolean)
+    (allocations || []).map((a) => a && a.jobId).filter((id) => id && !isWorkPlaceId(id))
   )];
   if (!allocJobIds.length) return null;
   const jobsBlob = await readBlob('jobs.json', { jobs: [] });
@@ -281,27 +285,34 @@ async function listUserEntries(userId, { fromDate, toDate, status } = {}, deps =
   // on (+ env). Best-effort — {pg:false} on disabled/error falls through to Blob
   // (the source of truth). readEntry stays Blob (write path).
   const listPg = deps.listPg || listUserEntriesFromPgIfEnabled;
+  // Read-your-writes overlay (2026-07-28): recent dates are re-read directly —
+  // the direct-URL read dodges the listing lag, and writeBlob primes that
+  // cache so a same-instance render is read-after-write consistent. Bounded to
+  // a ±few-day window. 2026-11-01 ("it's really slow to use"): the probes
+  // start NOW, alongside the listing, instead of after it (one wave, not
+  // two), and a missing day answers from the CDN's 404 instead of a list()
+  // round trip each (~0.9 s from syd1; today and weekends are usually
+  // missing). Safe: this is a display merge on top of the listing, which
+  // still decides what exists; no write is decided on it.
+  const probeDay = deps.probeDay || (typeof blobLib.readBlobIfPresent === 'function'
+    ? (d) => blobLib.readBlobIfPresent(ENTRY_PATH(userId, d))
+    : (d) => readEntry(userId, d));
+  const overlayP = Promise.all(recentDatesWithin(fromDate, toDate).map(async d => {
+    try { return await probeDay(d); } catch { return null; }
+  }));
+  // 2026-08-06: the PG rung gets the SAME overlay as the Blob listing (it used
+  // to return without one). The PG mirror is best-effort — a mirror miss on
+  // the just-logged day made that day vanish from a PG-served list exactly
+  // like the listing lag did. Blob is the source of truth for the freshest
+  // write, so recent day-files are merged by updatedAt either way.
   const pg = await listPg(userId, { fromDate, toDate, status });
-  // 2026-08-06: the PG rung gets the SAME read-your-writes overlay as the Blob
-  // listing below (it used to return here without one). The PG mirror is
-  // best-effort — a mirror miss on the just-logged day made that day vanish
-  // from a PG-served list exactly like the listing lag did. Blob is the source
-  // of truth for the freshest write, so recent day-files are re-read directly
-  // and merged by updatedAt either way.
   const base = pg.pg ? pg.entries : await listUserEntriesFromBlob(userId, { fromDate, toDate });
 
   const byDate = new Map();
   for (const e of base) {
     if (e) byDate.set(e.date, e);
   }
-  // Read-your-writes overlay (2026-07-28): recent dates are re-read through
-  // readEntry — the direct-URL read dodges the listing lag, and writeBlob
-  // primes that cache so a same-instance render is read-after-write
-  // consistent. Bounded to a ±few-day window so absent dates cost at most a
-  // handful of parallel narrow lookups.
-  const overlay = await Promise.all(recentDatesWithin(fromDate, toDate).map(async d => {
-    try { return await readEntry(userId, d); } catch { return null; }
-  }));
+  const overlay = await overlayP;
   for (const e of overlay) {
     if (!e) continue;
     const listed = byDate.get(e.date);

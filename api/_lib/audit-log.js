@@ -261,6 +261,41 @@ const VALID_ACTIONS = new Set([
   'invoice.auto_confirmed',
   'invoice.held',
   'invoice.supplier_pref_changed',
+  // Customer stage invoices (#1148, api/customer-invoices.js): the job's
+  // payment schedule. targetType 'customer_invoice' (targetId = the PG stage
+  // uuid; the jobId for profile_updated). Same privacy line as invoice.*:
+  // never an amount. Kept in sync with src/domains/audit-log/schema.ts.
+  'customer_invoice.stage_added',
+  'customer_invoice.stage_edited',
+  'customer_invoice.stage_removed',
+  'customer_invoice.profile_updated',
+  // #1149: the invoice defaults for the connected Xero organisation (sales
+  // account, tax rate, payment terms) — targetId 'settings'.
+  'customer_invoice.settings_updated',
+  // #1150: the send — the one write to Xero (a DRAFT sales invoice).
+  // sent_to_xero = Xero has it; send_failed = Xero refused it or gave no
+  // answer (metadata.outcome says which); send_retried = a later look-up /
+  // re-send; send_reset = put back to planned after Xero confirmed it holds
+  // nothing; raised_again = the number was taken in Xero, a new planned copy
+  // takes the next one. metadata carries the invoice number, never an amount.
+  'customer_invoice.sent_to_xero',
+  'customer_invoice.send_failed',
+  'customer_invoice.send_retried',
+  'customer_invoice.send_reset',
+  'customer_invoice.raised_again',
+  // #1151: a person pressed "Check Xero now" on a job (the hourly check is a
+  // system read and is not journalled per run — it is on the Xero sync log).
+  'customer_invoice.status_checked',
+  // Part 2 (#1162/#1163): the business's usual charges and markup, and the
+  // job's variations register. targetId = 'prefs' or the variation's id.
+  'customer_invoice.prefs_updated',
+  'customer_invoice.variation_added',
+  'customer_invoice.variation_edited',
+  'customer_invoice.variation_approved',
+  'customer_invoice.variation_declined',
+  'customer_invoice.variation_reopened',
+  'customer_invoice.variation_removed',
+  'customer_invoice.variation_billed',
   // #370: daywork register (api/dayworks.js). daywork.created on POST;
   // daywork.signed on the supervisor sign; daywork.transitioned on the
   // signed → invoiced change (metadata.from/to carry the direction);
@@ -438,6 +473,7 @@ const VALID_ACTIONS = new Set([
   'workshop_stock.verification_recorded',
   'workshop_stock.count_corrected',
   'workshop_stock.movement_undone',
+  'workshop_stock.location_matrix_saved',
 ]);
 const VALID_TARGET_TYPES = new Set([
   'evidence',
@@ -514,6 +550,9 @@ const VALID_TARGET_TYPES = new Set([
   'xero_sync_item',
   // Supplier-invoice capture: targetId = public.supplier_invoices.id.
   'supplier_invoice',
+  // #1148: a customer stage invoice (targetId = public.customer_invoices.id,
+  // or the job id for a job-level profile change).
+  'customer_invoice',
   // Task I: targetId = public.supplier_line_categories.id (a remembered filing rule).
   'supplier_line_category',
   // Workshop Stock: targetId = public.workshop_stock_items.id.

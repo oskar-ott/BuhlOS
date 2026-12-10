@@ -354,7 +354,7 @@ export function OtSheet(props: OtSheetProps): ReactNode {
 
             {variant === "change" ? (
               <p className="text-[13px] text-text-muted">
-                Wrong job, or not a work day? Ask the office — only the hours can change here.
+                Wrong job, several jobs, or not a work day? Close this and use Change the job or split the day.
               </p>
             ) : null}
           </>

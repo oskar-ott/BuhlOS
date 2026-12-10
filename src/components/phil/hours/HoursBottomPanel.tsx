@@ -24,6 +24,7 @@ import {
   type LeaveType,
 } from "@/domains/timesheets/hours-view";
 import type { HoursProblem } from "@/domains/timesheets/problem";
+import { isWorkPlaceId } from "@/domains/timesheets/work-places";
 import type { TimeEntry } from "@/domains/timesheets/types";
 import { JobChips } from "./JobChips";
 import { LEAVE_ICON } from "./LeavePills";
@@ -58,6 +59,7 @@ export type PanelState =
       kind: "noDefault";
       date: string;
       jobs: ReadonlyArray<HoursJob>;
+      entries: ChipEntries;
       onPickJob: (jobId: string) => void;
       onFind: () => void;
     } & PanelLeaveActions)
@@ -68,6 +70,7 @@ export type PanelState =
       /** The picked day sits in an earlier week. */
       backdated: boolean;
       jobs: ReadonlyArray<HoursJob>;
+      entries: ChipEntries;
       pickedJob: HoursJob;
       lastJobId: string | null;
       foundJob: HoursJob | null;
@@ -80,6 +83,9 @@ export type PanelState =
       /** A refused save for this day, shown in this slot. */
       problem?: PanelProblem | null;
     } & PanelLeaveActions);
+
+/** The worker's days, for ranking the job chips by when each was last logged. */
+type ChipEntries = ReadonlyArray<Pick<TimeEntry, "date" | "allocations">>;
 
 export function HoursBottomPanel({
   state,
@@ -195,7 +201,7 @@ function PanelBody({ state, offline }: { state: PanelState; offline: boolean }):
                 Pick which job these hours are for
               </p>
               <p className="mt-1 text-[14px] text-text">
-                {`You're on ${state.jobs.length} jobs and haven't logged one yet, so there's no default.`}
+                {noDefaultLine(state.jobs)}
               </p>
             </div>
           </div>
@@ -204,6 +210,7 @@ function PanelBody({ state, offline }: { state: PanelState; offline: boolean }):
             jobs={state.jobs}
             pickedJobId={null}
             lastJobId={null}
+            entries={state.entries}
             date={state.date}
             onPick={state.onPickJob}
             onFind={state.onFind}
@@ -235,6 +242,7 @@ function PanelBody({ state, offline }: { state: PanelState; offline: boolean }):
                 jobs={state.jobs}
                 pickedJobId={state.pickedJob.id}
                 lastJobId={state.lastJobId}
+                entries={state.entries}
                 foundJob={state.foundJob}
                 date={state.date}
                 onPick={state.onPickJob}
@@ -404,4 +412,13 @@ function ActionBar({ items }: { items: ActionItem[] }): ReactNode {
       ))}
     </div>
   );
+}
+
+/** Why there's no default job — Office and Workshop are always offered and
+ *  never counted as jobs the worker is on. */
+function noDefaultLine(jobs: ReadonlyArray<HoursJob>): string {
+  const onJobs = jobs.filter((j) => !isWorkPlaceId(j.id)).length;
+  return onJobs === 0
+    ? "You're not on any jobs yet. Pick Office or Workshop, or find the job."
+    : `You're on ${onJobs} ${onJobs === 1 ? "job" : "jobs"} and haven't logged one yet, so there's no default.`;
 }

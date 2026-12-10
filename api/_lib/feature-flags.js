@@ -450,6 +450,35 @@ const REGISTRY = {
     expires: '2027-01-07',
   },
 
+  // Customer stage invoices (owner pull 2026-11-22,
+  // docs/customer-invoices.md; rules in
+  // docs/architecture/customer-invoicing-boundary-adr.md): a job's payment
+  // stages listed on the job's Money card. NOT supplier invoices
+  // (invoice_capture — bills coming in). Admin-tier: money is office data.
+  // It also gates the Xero set-up an invoice needs (#1149): the request for
+  // the invoice scopes at connect, the job's client linked to a Xero contact,
+  // and the Invoices panel (sales account, tax rate, terms) on the Xero
+  // settings page — all READS from Xero. And the send (#1150): ONE write to
+  // Xero, creating a DRAFT sales invoice for a stage (create-only, read back,
+  // never twice). BuhlOS never approves, emails, voids or deletes in Xero.
+  customer_invoices: {
+    description: 'Customer stage invoices — a job\'s payment stages (dollars or % of contract, optional retention) on the job Money card "Getting paid" section (api/customer-invoices), plus the Xero set-up for it: invoice scopes requested at connect, the job\'s client linked to a Xero contact, default sales account / tax rate / terms on the Xero settings page. A planned stage is sent to Xero as a DRAFT sales invoice numbered <job code>-<n> (create-only, read back, never twice); approval and emailing stay in Xero. An hourly check and "Check Xero now" read back what Xero says was approved and paid (reads only). Dark, unproven, admin-tier. (5) **Part 2 (#1161–#1164):** itemised invoices for small jobs (lines with a quantity and a unit price, typed or pulled from the job\'s approved hours and its materials at a markup the office sets; nothing can be billed twice; cost and margin are office-only and never sent to Xero), the job\'s variations register (approved ones add to the contract and are billed once), a "not yet on an invoice" line, and optional per-job payment-claim wording. An invoice with NO job (#1166): the /getting-paid page, for money that is not billed job by job — its client is chosen on the invoice, its lines are typed, and it is numbered from its own series (GEN-0001).',
+    default: false,
+    target: 'admin-tier',
+    expires: '2027-02-20',
+  },
+
+  // #1152 — BuhlOS issues job numbers itself (owner pull 2026-11-22: the
+  // last thing ServiceM8 does). Global: it changes what a create DOES for
+  // whoever makes the job, office or phone. Field-visible on the phone's
+  // "+ New job" (needs phil_sharpened); Phil principles P6 / P7 / P10.
+  job_code_auto: {
+    description: 'BuhlOS issues the next job number (IV4000 up) when a job is created with none typed — office New job form and the phone "+ New job" — from a Postgres counter, so two people can never be given the same number. A typed number still works. An admin can give an older job with no number its number once. Dark, unproven.',
+    default: false,
+    target: 'global',
+    expires: '2027-02-20',
+  },
+
   // job_photos left the hidden list by owner decision (#916 call 2,
   // 2026-07-18): the gallery completes the capture loop, so it is lean-core —
   // a kill-switch (default ON).
@@ -475,6 +504,8 @@ const FLAG_PRESENTATION = {
   receipt_capture: { label: 'Receipts from the field', domain: 'Jobs', surface: 'Phil', previewHref: '/phil/my-day' },
   job_purchases: { label: 'Recent purchases on the job', domain: 'Jobs', surface: 'Shared', previewHref: '/v2/jobs' },
   workshop_stock: { label: 'Workshop stock', domain: 'People & gear', surface: 'Shared', previewHref: '/phil/stock' },
+  customer_invoices: { label: 'Customer stage invoices', domain: 'Jobs', surface: 'BuhlOS', previewHref: '/v2/jobs' },
+  job_code_auto: { label: 'BuhlOS job numbers', domain: 'Jobs', surface: 'Shared', previewHref: '/v2/jobs/new' },
   admin_flags_readout: { label: 'Flags readout card', domain: 'Platform', surface: 'BuhlOS', previewHref: '/command-centre' },
   servicem8_sync: { label: 'ServiceM8 job sync', domain: 'Jobs', surface: 'BuhlOS', previewHref: '/command-centre' },
   phil_sharpened: { label: 'Phil sharpened redesign', domain: 'Phil', surface: 'Phil', previewHref: '/phil/my-day' },
