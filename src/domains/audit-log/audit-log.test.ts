@@ -137,6 +137,26 @@ describe("AuditLogEntrySchema", () => {
       "credential.added",
       "credential.removed",
       "credential.updated",
+      // #1148: customer stage invoices ('credential.' < 'customer_invoice.' < 'daywork.').
+      "customer_invoice.prefs_updated",
+      "customer_invoice.profile_updated",
+      "customer_invoice.raised_again",
+      "customer_invoice.send_failed",
+      "customer_invoice.send_reset",
+      "customer_invoice.send_retried",
+      "customer_invoice.sent_to_xero",
+      "customer_invoice.settings_updated",
+      "customer_invoice.stage_added",
+      "customer_invoice.stage_edited",
+      "customer_invoice.stage_removed",
+      "customer_invoice.status_checked",
+      "customer_invoice.variation_added",
+      "customer_invoice.variation_approved",
+      "customer_invoice.variation_billed",
+      "customer_invoice.variation_declined",
+      "customer_invoice.variation_edited",
+      "customer_invoice.variation_removed",
+      "customer_invoice.variation_reopened",
       // #370: daywork register lifecycle.
       "daywork.amended",
       "daywork.created",
@@ -363,6 +383,8 @@ describe("AuditLogEntrySchema", () => {
       "claim",
       "contact",
       "credential",
+      // #1148: customer stage invoices (sorts between credential and daywork).
+      "customer_invoice",
       // #370: daywork docket records.
       "daywork",
       // #210: per-job site diary entries.

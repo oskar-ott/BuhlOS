@@ -184,6 +184,67 @@ the unit freezes once real stock has moved; items are archived, never deleted.
 Composite `(tenant_id, id)` foreign keys keep every row inside its tenant. Photo
 rows carry a Blob URL that is never sent to a browser (authenticated proxy).
 
+**`customer_invoices` — the client on an invoice with no job** (#1166,
+owner pull 2026-11-25 — `20261126100000_customer_invoices_no_job.sql`, see
+[../customer-invoices.md](../customer-invoices.md)): three columns
+(`client_contact_id`, `client_contact_name`, `client_external_tenant_id`) on
+the existing table; no new table, so its access is unchanged — RLS-on, zero
+policies, service-role only, admin tier only through
+`api/customer-invoices.js`. The schema allows them only on a row in the
+reserved no-job ledger (`job_legacy_id = '~no-job'`), which must be itemised.
+
+**`customer_invoice_prefs` / `customer_invoice_variations`** (customer
+invoices part 2, owner pull 2026-11-22 —
+`20261125100000_customer_invoices_itemised_and_variations.sql`, see
+[../customer-invoices.md](../customer-invoices.md)): RLS-on, zero policies,
+service-role only, admin tier only through `api/customer-invoices.js`.
+`customer_invoice_prefs` is one row per tenant (the business's usual markup
+and charges; not tied to a Xero organisation). `customer_invoice_variations`
+is the per-job register: a number is unique per job and never reused (a
+removed row is kept), and an approved row must carry an approved amount.
+Whether a variation, an hour or a material is ON AN INVOICE is not stored
+anywhere: it is read from the invoices' own lines (`customer_invoices.items`
+and `extra_lines`), so it cannot drift from them. The same migration adds
+`items`, `sent_footer` and the `itemised` kind to `customer_invoices` and
+`payment_claim` to `customer_invoice_job_profiles`.
+
+**`customer_invoice_settings` / `customer_invoice_job_profiles` /
+`customer_invoices` / `customer_invoice_attempts` / `customer_invoice_events`**
+(customer stage invoices, owner pull 2026-11-22 —
+`20261122100000_customer_invoices.sql` +
+`20261123100000_customer_invoices_replaced_by.sql`, see
+[customer-invoicing-boundary-adr.md](customer-invoicing-boundary-adr.md) and
+[../customer-invoices.md](../customer-invoices.md)): money records — RLS-on,
+zero policies, service-role only. Every read and write goes through
+`api/customer-invoices.js`, admin tier only. The integrity rules live IN the
+database: a stage has no number until it is sent (`seq` and `invoice_number`
+are null together), then the number is unique per job and per tenant and never
+reused; a row cannot be marked `sent` without a number and a Xero invoice id;
+attempts are immutable (a trigger refuses UPDATE); events are append-only and
+deliberately carry **no** foreign key to attempts, because the `pending` event
+is written before the attempt row exists. No token, secret or OAuth columns.
+Written today: the schedule (planned stages, retention %), the job's linked
+Xero contact (id + name + organisation), the per-organisation invoice
+defaults (#1149), and the send (#1150): a stage is claimed by a guarded
+UPDATE that allocates its number under a per-job advisory lock, one attempt
+row is inserted per call to Xero with its outcome, and Xero's id, status and
+amounts are written to the mirror columns once the invoice exists. The
+status check (#1151) rewrites those mirror columns, `drift` and
+`last_checked_at` on `sent` rows only, appends a `status_changed` event when
+something moved, and sets `replaced_by_id` (a self-reference, `on delete set
+null`) when a deleted or voided invoice is raised again. Its hourly run has no
+user session: `api/customer-invoices.js?action=poll` is gated by `CRON_SECRET`
+and the same service-role connection.
+
+**`job_code_counters` / `job_code_claims`** (BuhlOS-issued job numbers, #1152 —
+`20261124100000_job_codes.sql`, see [../job-numbers.md](../job-numbers.md)):
+RLS-on, zero policies, service-role only. Written only by
+`api/_lib/job-codes.js`, reached from job creation (`api/_lib/job-create.js`)
+and the office's one-time "give this job a number" (`api/jobs.js` PUT), and
+only while `job_code_auto` is on. The counter row is locked `FOR UPDATE` while
+a number is issued; `UNIQUE (tenant_id, code)` on the claims is the integrity
+rule. No money, no personal data beyond who claimed a number (id + name).
+
 ## How to apply + verify (later — not during the cutover ceremony)
 
 1. **Dev first.** Apply `20260703230000_phase1_rls_policies.sql` to the dev
