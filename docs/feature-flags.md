@@ -27,11 +27,11 @@ Non-protected feature flags also carry presentation metadata (`label`, `domain`,
 
 | Flag | Kind | Target | Expires | What it gates |
 |---|---|---|---|---|
-| `supabase_dual_write` | launch-gate | global | 2026-11-30 | Mirror blob writes into Supabase per migrated domain (#152) |
-| `admin_flags_readout` | launch-gate | admin-tier | 2026-11-30 | The active-flags readout card on /command-centre |
+| `supabase_dual_write` | launch-gate | global | 2027-01-31 | Mirror blob writes into Supabase per migrated domain (#152) |
+| `admin_flags_readout` | launch-gate | admin-tier | 2027-01-31 | The active-flags readout card on /command-centre |
 | `signup_link` | launch-gate | global | 2027-06-30 | Crew sign-up link — shareable `/onboarding/<code>` for the group chat; public `api/signup.js` (resolve/submit), admin link + review queue on `/employees` (`api/employees.js?action=signup*`). A submission is pending until an admin approves (approval = account + welcome email E5); default OFF |
 | `itp_simple` | launch-gate | global | 2026-12-31 | Simple mobile ITP builder in Phil (#912, lean-reset step 6) — job-scoped areas + photos rendered to a plain PDF at `/phil/jobs/[jobId]/itp-reports` + `api/itp-simple`. Metadata Supabase-first, binaries in Blob; default OFF |
-| `job_materials_spend` | launch-gate | admin-tier | 2026-11-30 | Per-job **materials spend ledger** on the admin job hub (owner pull 2026-08-23): date / supplier / amount ex GST typed by the office, feeding the Money card's Materials figure through `api/job-profitability` (`materialSource: 'ledger'`). `api/job-materials.js` + the hub Materials card (`docs/job-materials-spend.md`); default OFF |
+| `job_materials_spend` | launch-gate | admin-tier | 2027-01-31 | Per-job **materials spend ledger** on the admin job hub (owner pull 2026-08-23): date / supplier / amount ex GST typed by the office, feeding the Money card's Materials figure through `api/job-profitability` (`materialSource: 'ledger'`). `api/job-materials.js` + the hub Materials card (`docs/job-materials-spend.md`); default OFF |
 | `invoice_capture` | launch-gate | admin-tier | 2026-12-31 | **Supplier-invoice capture** — dark, unproven, NOT lean core: inbound email (Resend Inbound, Svix-verified, quarantined while off) + manual upload → original PDF kept in Blob, metadata Supabase-first → the wholesaler's printed IV job reference matched **exactly** against `jobs.json` `code` → office confirms → ex-GST cost on the job (`/invoices`, `api/invoices.js`, `/api/inbound/invoices`, hub card, sweep cron). `docs/invoice-capture.md`; default OFF |
 | `receipt_capture` | launch-gate | global | 2027-03-31 | **Receipts from the field** — the My Day "Log a receipt" tile: photo + job on the phone → read by Claude vision → the supplier-invoice inbox → confirmed ex-GST cost on the job (`api/invoices.js?action=receipt`). Global target so field workers see the tile; needs `invoice_capture` on as well (the office reviews receipts in the invoice inbox) and `ANTHROPIC_API_KEY` for the photo read. Default OFF; `docs/invoice-capture.md` |
 | `job_purchases` | launch-gate | global | 2027-04-30 | **Recent purchases on the job** — what was bought from the wholesalers (date, supplier, who bought it, the items), newest first, on the office job page and the field job page (`api/invoices.js?action=job-purchases`). Global target so leading hands and the crew see it; **prices and the job total only for the office tier** (stripped server-side). Needs `invoice_capture` on (it reads the confirmed supplier invoices). Default OFF; `docs/invoice-capture.md` |
@@ -165,12 +165,16 @@ for written down here.
 
 | Flag | Was | Now | Why not removed yet | Decision needed before the new date |
 |---|---|---|---|---|
-| `supabase_dual_write` | 2026-10-31 | 2026-11-30 | Still load-bearing code, not dead: `api/_lib/hours-mirror.js` (the synchronous hours mirror runs when this OR `supabase_source_hours` is on), `api/_lib/user-mirror.js` (user-profile mirror) and `api/internal/sync-checks/hours.js` all branch on it. Removing it means choosing whether the mirror is always-on or gone — a data-plane decision (`docs/architecture/supabase-served-source-roadmap.md`), and its effective production state cannot be read from the repository. | Owner + data-plane: retire the flag by making the hours/user mirror unconditional (it becomes plain code), or delete the mirror. Either way a runtime PR, reviewed. |
-| `admin_flags_readout` | 2026-10-31 | 2026-11-30 | Gates the active-flags readout card on `/command-centre` (`src/app/(admin)/command-centre/page.tsx`). Since #760 the Owner Console shows every flag's resolved state and source, so the card may be redundant — but deleting it is a user-visible change and the owner has not said whether the command-centre readout is still wanted. | Owner: keep the card (then make it plain code or a kill-switch) or delete the card and the flag together. |
+| `supabase_dual_write` | 2026-11-30 | 2027-01-31 | Still load-bearing code, not dead: `api/_lib/hours-mirror.js` (the synchronous hours mirror runs when this OR `supabase_source_hours` is on), `api/_lib/user-mirror.js` (user-profile mirror) and `api/internal/sync-checks/hours.js` all branch on it. Removing it means choosing whether the mirror is always-on or gone — a data-plane decision (`docs/architecture/supabase-served-source-roadmap.md`), and its effective production state cannot be read from the repository. | Owner + data-plane: retire the flag by making the hours/user mirror unconditional (it becomes plain code), or delete the mirror. Either way a runtime PR, reviewed. |
+| `admin_flags_readout` | 2026-11-30 | 2027-01-31 | Gates the active-flags readout card on `/command-centre` (`src/app/(admin)/command-centre/page.tsx`). Since #760 the Owner Console shows every flag's resolved state and source, so the card may be redundant — but deleting it is a user-visible change and the owner has not said whether the command-centre readout is still wanted. | Owner: keep the card (then make it plain code or a kill-switch) or delete the card and the flag together. |
+| `job_materials_spend` | 2026-11-30 | 2027-01-31 | Built and dark (default off, admin-tier): the hub Materials card and `api/job-materials.js` (`docs/job-materials-spend.md`). The owner has not flipped it Live or said to delete it. | Owner: flip it Live at `/owner` (then make it plain code) or delete the card, the API and the flag together. |
 
-Extended 2026-09-27 (remediation Task B: 2026-09-30 → 2026-10-31), and again
+Extended 2026-09-27 (remediation Task B: 2026-09-30 → 2026-10-31), again
 2026-11-01 by owner decision (→ 2026-11-30, expiry only, to unblock #1120; the
-decisions above are still due). Neither change touches a default,
+decisions above are still due), and again 2026-12-10 (→ 2027-01-31, expiry
+only, to unblock merging #1145 and #1144 under the owner's "complete and
+merge"; `job_materials_spend` joined the list; the decisions above are still
+due). Neither change touches a default,
 a target or runtime resolution — `expires` is read only by `check:flag-expiry`
 and the Owner Console's expiry classification.
 
