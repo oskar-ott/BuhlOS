@@ -258,7 +258,7 @@ describe("board presentation (#760)", () => {
 describe("expiry (flags are temporary)", () => {
   it("reports flags past their declared expiry and none before it", () => {
     expect(flags.expiredFlags(new Date("2026-06-12T00:00:00Z"))).toEqual([]);
-    const expired = flags.expiredFlags(new Date("2027-01-01T00:00:00Z"));
+    const expired = flags.expiredFlags(new Date("2099-01-01T00:00:00Z"));
     expect(expired.map((f) => f.key)).toContain(KEY);
   });
 });

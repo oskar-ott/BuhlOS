@@ -97,6 +97,6 @@ the data it has.
 ## Flag
 
 `job_materials_spend` — admin-tier launch-gate, default **off**, expires
-2026-11-30. Flip it Live at `/owner` to show the Materials card and feed the
+2027-01-31. Flip it Live at `/owner` to show the Materials card and feed the
 Money card. Off = the Money card says materials spend isn't tracked yet (never a
 fake "$0" or "no orders yet").
