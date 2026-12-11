@@ -11,7 +11,7 @@
 // Cost: 1 jobs.json read + 1 blob list on users/ + N parallel per-active-job
 // data.json reads. Same cost shape as the digest cron.
 
-const { listTimeEntryBlobsForDate } = require('./time-entry-blobs'); // #935: paginated walk
+const { listTimeEntryBlobsForDate, readTimeEntryBlobs } = require('./time-entry-blobs'); // #935: paginated walk, shared reader
 const { readBlob } = require('./blob');
 const { isAdminRole } = require('./auth');
 const { isWorkPlaceId } = require('./work-places');
@@ -26,9 +26,10 @@ function sydneyToday() {
 /**
  * @param {{ role?: string }} viewer
  * @param {string} date YYYY-MM-DD
+ * @param {{ maxAgeMs?: number, notBefore?: number }} [listing] a screen's freshness choice (hoursReadOptions); omit to list afresh
  * @returns {Promise<{date: string, hours: object, snags: object, jobs: object}>}
  */
-async function computeDayPulse(viewer, date) {
+async function computeDayPulse(viewer, date, listing) {
   // Resolve which jobs this user can see (LH gets a subset).
   const jobsBlob = await readBlob('jobs.json', { jobs: [] });
   const allJobs  = jobsBlob.jobs || [];
@@ -51,15 +52,9 @@ async function computeDayPulse(viewer, date) {
   const jobsWithHoursToday = new Set();
 
   try {
-    const blobs = await listTimeEntryBlobsForDate(date); // #935: never the silent cap
+    const blobs = await listTimeEntryBlobsForDate(date, listing); // #935: never the silent cap
 
-    const entries = (await Promise.all(blobs.map(async b => {
-      try {
-        const rr = await fetch(b.url + '?t=' + Date.now(), { cache: 'no-store' });
-        if (!rr.ok) return null;
-        return await rr.json();
-      } catch { return null; }
-    }))).filter(Boolean);
+    const entries = (await readTimeEntryBlobs(blobs)).filter(Boolean);
 
     for (const e of entries) {
       // LH-visibility filter on allocations.

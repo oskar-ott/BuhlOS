@@ -1,3 +1,4 @@
+import { inProcessFetch } from "@/lib/server/in-process";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
@@ -85,7 +86,7 @@ async function loadPendingQueue(cookieValue: string | undefined): Promise<{
   const base = host ? `${proto}://${host}` : "http://localhost:3000";
 
   try {
-    const res = await fetch(`${base}/api/time-entries?scope=approver&status=submitted`, {
+    const res = await inProcessFetch(`${base}/api/time-entries?scope=approver&status=submitted`, {
       cache: "no-store",
       headers: cookieValue ? { cookie: `${SESSION_COOKIE}=${cookieValue}` } : undefined,
     });

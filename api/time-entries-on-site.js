@@ -17,7 +17,7 @@
 //   - leadingHand / tradie: only jobs in their assignedJobIds
 //   - client: 403 (clients don't see hours)
 
-const { listTimeEntryBlobsForDate } = require('./_lib/time-entry-blobs'); // #935: paginated walk
+const { listTimeEntryBlobsForDate, readTimeEntryBlobs, hoursReadOptions } = require('./_lib/time-entry-blobs'); // #935: paginated walk, shared reader
 const { readBlob, setNoCache } = require('./_lib/blob');
 const { requireAuth, canWrite, isAdminRole, isClientRole } = require('./_lib/auth');
 
@@ -44,18 +44,12 @@ module.exports = async (req, res) => {
   // unless the path matches. Fully paginated (#935), never the silent cap.
   let matching = [];
   try {
-    matching = await listTimeEntryBlobsForDate(date);
+    matching = await listTimeEntryBlobsForDate(date, hoursReadOptions(req));
   } catch (e) {
     return res.status(502).json({ error: 'blob list failed: ' + e.message });
   }
 
-  const fetched = await Promise.all(matching.map(async b => {
-    try {
-      const r = await fetch(b.url + '?t=' + Date.now(), { cache: 'no-store' });
-      if (!r.ok) return null;
-      return await r.json();
-    } catch { return null; }
-  }));
+  const fetched = await readTimeEntryBlobs(matching);
 
   // Need usernames in case the entry didn't capture them at create time
   // (back-compat with earlier writes). Single users.json read.

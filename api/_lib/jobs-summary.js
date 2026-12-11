@@ -68,6 +68,7 @@ function realDeps() {
   const blob = require('./blob');
   return {
     readBlob: blob.readBlob,
+    readBlobIfPresent: blob.readBlobIfPresent,
     // Cache-SKIPPING source read for the rebuild (see readJobsSummary): the
     // freshness stamp is only honest if the records were built from a jobs.json
     // as new as the uploadedAt we stamp them with.
@@ -201,6 +202,15 @@ function countActiveItps(itpsDoc) {
  */
 async function readFieldJobStats(jobIds, deps = realDeps()) {
   const { readBlob } = deps;
+  // Most jobs have no ITP file. A count on a card takes "not found" from the
+  // file's own address instead of a listing per job (the field Jobs list made
+  // one ~1 s listing for every job without ITPs, on every open).
+  const readOptional = deps.readBlobIfPresent
+    ? async (key, fallback) => {
+        const v = await deps.readBlobIfPresent(key);
+        return v == null ? fallback : v;
+      }
+    : readBlob;
   const ids = Array.isArray(jobIds) ? jobIds : [];
   const out = {};
   await Promise.all(
@@ -208,7 +218,7 @@ async function readFieldJobStats(jobIds, deps = realDeps()) {
       try {
         const [dataDoc, itpsDoc] = await Promise.all([
           readBlob(`jobs/${id}/data.json`, { snagsV2: [] }),
-          readBlob(`jobs/${id}/itps.json`, { instances: [] }),
+          readOptional(`jobs/${id}/itps.json`, { instances: [] }),
         ]);
         out[id] = {
           statsSnagsV2Active: countActiveSnagsV2(dataDoc),

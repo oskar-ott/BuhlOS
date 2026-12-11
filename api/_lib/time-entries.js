@@ -14,7 +14,7 @@ const { isWorkPlaceId } = require('./work-places');
 const { mirrorTimeEntry, mirrorTimeEntryDelete } = require('./hours-mirror');
 const { recordMirrorDrift } = require('./mirror-drift'); // DWD-04: surface Blob-ok/PG-fail drift
 const { listUserEntriesFromPgIfEnabled } = require('./hours-read');
-const { listTimeEntryBlobs } = require('./time-entry-blobs'); // #935 paginated users/ walk
+const { listTimeEntryBlobs, readTimeEntryBlobs, noteHoursWrite } = require('./time-entry-blobs'); // #935 paginated users/ walk + the shared reader
 
 const ENTRY_PREFIX = (userId) => `users/${userId}/time-entries/`;
 const ENTRY_PATH   = (userId, date) => `users/${userId}/time-entries/${date}.json`;
@@ -261,6 +261,8 @@ async function writeEntry(userId, entry, opts = {}) {
     expectedRev: entry.__rev,
     ...cas,
   });
+  // This instance's next cross-worker read lists afresh and re-reads this day.
+  noteHoursWrite(ENTRY_PATH(userId, entry.date));
   // #152 dual-write: best-effort mirror into Postgres. Blob is authoritative;
   // mirrorTimeEntry never throws (triple-gated, inert in prod) so a mirror
   // failure can never break the hours save.
@@ -274,6 +276,7 @@ async function writeEntry(userId, entry, opts = {}) {
 
 async function deleteEntry(userId, date) {
   await deleteBlob(ENTRY_PATH(userId, date));
+  noteHoursWrite(ENTRY_PATH(userId, date));
   const mirror = await mirrorTimeEntryDelete(userId, date); // best-effort soft-delete mirror
   await recordMirrorDrift({ domain: 'hours', result: mirror, key: ENTRY_PATH(userId, date) }); // DWD-04
 }
@@ -375,40 +378,29 @@ function recentDatesWithin(fromDate, toDate) {
 // but acceptable for the approver queue volumes.
 // `status` (single) keeps the legacy default; `statuses` (array) lets a caller
 // pull several states in ONE scan (e.g. per-job costing needs submitted+approved).
-// The approver walk reads EVERY day-file (status isn't in the path). Today
-// asks for submitted AND rejected at the same moment — two identical walks.
-// Concurrent callers share the in-flight walk (same rule as the listing: never
-// cached past settling); each caller filters its own copy.
-let inflightApproverWalk = null;
-
-async function walkAllEntriesForApprovers() {
+// The approver walk needs EVERY day-file (status isn't in the path). It goes
+// through the shared reader (time-entry-blobs.js): one listing shared by the
+// readers that ask at the same moment, and a day-file is only downloaded when
+// its listing entry changed since this instance last read it. `listing` is the
+// caller's freshness choice (hoursReadOptions(req) for a screen; nothing —
+// list afresh — for anything a write or a notification is decided on).
+async function walkAllEntriesForApprovers(listing) {
   let entryBlobs;
   try {
-    entryBlobs = await listTimeEntryBlobs(); // #935: fully paginated — never the silent 5000 cap
+    entryBlobs = await listTimeEntryBlobs(listing); // #935: fully paginated — never the silent 5000 cap
   } catch (e) {
     console.error('list error', e.message);
     return [];
   }
   const started = Date.now();
-  const entries = await Promise.all(entryBlobs.map(async b => {
-    try {
-      const r = await fetch(b.url + '?t=' + Date.now(), { cache: 'no-store' });
-      if (!r.ok) return null;
-      return await r.json();
-    } catch { return null; }
-  }));
+  const entries = await readTimeEntryBlobs(entryBlobs);
   console.log(`[perf] approver walk fetched ${entryBlobs.length} entries ${Date.now() - started}ms`);
   return entries.filter(Boolean);
 }
 
-async function listAllEntriesForApprovers({ status = 'submitted', statuses } = {}) {
+async function listAllEntriesForApprovers({ status = 'submitted', statuses, listing } = {}) {
   const wanted = Array.isArray(statuses) && statuses.length ? statuses : [status];
-  if (!inflightApproverWalk) {
-    inflightApproverWalk = walkAllEntriesForApprovers().finally(() => {
-      inflightApproverWalk = null;
-    });
-  }
-  const all = await inflightApproverWalk;
+  const all = await walkAllEntriesForApprovers(listing);
   return all
     .filter(e => wanted.includes(e.status))
     .sort((a, b) => (a.submittedAt || '').localeCompare(b.submittedAt || ''));
@@ -429,29 +421,29 @@ async function listEntriesForDate(date) {
     return { entries: [], unreadable: -1 }; // -1 = the listing itself failed
   }
   const dayBlobs = blobs.filter((b) => b.pathname.endsWith(`/time-entries/${date}.json`));
-  let unreadable = 0;
-  const entries = (
-    await Promise.all(
-      dayBlobs.map(async (b) => {
-        try {
-          const r = await fetch(b.url + '?t=' + Date.now(), { cache: 'no-store' });
-          if (!r.ok) {
-            unreadable++;
-            return null;
-          }
-          return await r.json();
-        } catch {
-          unreadable++;
-          return null;
-        }
-      })
-    )
-  ).filter(Boolean);
+  const read = await readTimeEntryBlobs(dayBlobs);
+  const entries = read.filter(Boolean);
+  const unreadable = read.length - entries.length;
   return { entries, unreadable };
 }
 
 // Append an audit row. Best-effort — never blocks the caller's write path.
-async function appendAudit(userId, entryId, action, changedBy, note, diff) {
+// One append at a time per audit file within this instance. Each append is a
+// read-modify-write of the month's file; two overlapping on the same file
+// would drop a row. They never overlapped while every caller awaited its
+// append before answering — a save's row can now be written after the answer
+// (api/_lib/after-response.js), so the next action's row queues behind it.
+const auditTail = new Map();
+function appendAudit(userId, entryId, action, changedBy, note, diff) {
+  const key = String(userId);
+  const prev = auditTail.get(key) || Promise.resolve();
+  const next = prev.then(() => appendAuditNow(userId, entryId, action, changedBy, note, diff));
+  auditTail.set(key, next);
+  next.then(() => { if (auditTail.get(key) === next) auditTail.delete(key); });
+  return next;
+}
+
+async function appendAuditNow(userId, entryId, action, changedBy, note, diff) {
   try {
     const yyyymm = ymOf(new Date().toISOString().slice(0, 10));
     const log = (await readBlob(AUDIT_PATH(userId, yyyymm), [])) || [];
@@ -474,7 +466,16 @@ async function appendAudit(userId, entryId, action, changedBy, note, diff) {
 // parallel bulk decision uses (2026-10-12): rows written from parallel
 // appendAudit calls on the same file would race and lose rows. Rows are
 // grouped by the month of their own `at`. Best-effort, like appendAudit.
-async function appendAuditMany(userId, rows) {
+function appendAuditMany(userId, rows) {
+  const key = String(userId);
+  const prev = auditTail.get(key) || Promise.resolve();
+  const next = prev.then(() => appendAuditManyNow(userId, rows));
+  auditTail.set(key, next);
+  next.then(() => { if (auditTail.get(key) === next) auditTail.delete(key); });
+  return next;
+}
+
+async function appendAuditManyNow(userId, rows) {
   const byMonth = new Map();
   for (const r of rows || []) {
     if (!r) continue;

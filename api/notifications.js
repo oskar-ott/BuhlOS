@@ -376,7 +376,7 @@ module.exports = async (req, res) => {
     if (!getWebPush()) return res.status(503).json({ error: 'push not configured (missing VAPID env vars)' });
 
     const today = sydneyToday();
-    const { listTimeEntryBlobsForDate } = require('./_lib/time-entry-blobs');
+    const { listTimeEntryBlobsForDate, readTimeEntryBlobs } = require('./_lib/time-entry-blobs');
 
     // Hours submitted today (across all users) — walk every per-user
     // time-entries blob for today's date. Same paginated walk
@@ -386,13 +386,7 @@ module.exports = async (req, res) => {
     let hoursPendingCount   = 0;
     try {
       const blobs = await listTimeEntryBlobsForDate(today);
-      const entries = (await Promise.all(blobs.map(async b => {
-        try {
-          const rr = await fetch(b.url + '?t=' + Date.now(), { cache: 'no-store' });
-          if (!rr.ok) return null;
-          return await rr.json();
-        } catch { return null; }
-      }))).filter(Boolean);
+      const entries = (await readTimeEntryBlobs(blobs)).filter(Boolean);
       for (const e of entries) {
         if (e.status === 'submitted' || e.status === 'approved') {
           hoursSubmittedCount++;

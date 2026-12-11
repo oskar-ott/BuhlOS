@@ -1,3 +1,4 @@
+import { inProcessFetch } from "@/lib/server/in-process";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
@@ -81,6 +82,15 @@ export default async function PhilJobDetailPage({ params, searchParams }: PagePa
   // isFlagOnSync / parseEnv — see the gate note below.
   const flagRaw = (process.env.FLAG_PHIL_JOBS_SUMMARY_READ ?? "").toLowerCase();
   const summaryShellOn = flagRaw === "1" || flagRaw === "true" || flagRaw === "on";
+
+  // The job's own reads start NOW, beside the header's read, instead of after
+  // it (2026-12: they waited a whole store round trip — about a second on a
+  // site phone — for a header they do not depend on). Every one of them does
+  // its own sign-in and visibility check; the page still shows the header
+  // first and streams the rest. Shell flow only (the flag-off path below loads
+  // inline, as before).
+  const detailData = summaryShellOn ? loadJobDetailData(raw, jobId) : undefined;
+  detailData?.catch(() => {}); // surfaced where it is awaited, never as an unhandled rejection
 
   // The flags and the shell header are independent reads — one wave, not
   // flags-then-shell (2026-10-26: on a ~1.5s store the serial pair cost a
@@ -170,6 +180,7 @@ export default async function PhilJobDetailPage({ params, searchParams }: PagePa
         <PhilJobDetailFull
           raw={raw}
           jobId={jobId}
+          data={detailData}
           captureToken={captureToken}
           viewerId={viewerId}
           viewerRole={viewerRole}
@@ -194,9 +205,22 @@ export default async function PhilJobDetailPage({ params, searchParams }: PagePa
  * results are only read when the job itself loaded; a forbidden/not-found open
  * discards them (no side effects).
  */
+/** The five reads the full job screen needs, as one wave. Each loader answers
+ *  with its own failure state, so this never rejects for a failed read. */
+function loadJobDetailData(raw: string | undefined, jobId: string) {
+  return Promise.all([
+    loadJob(raw, jobId),
+    loadInitialEvidence(raw, jobId),
+    loadInitialTags(raw, jobId),
+    loadInitialContacts(raw, jobId),
+    loadInitialMyInduction(raw, jobId),
+  ]);
+}
+
 async function PhilJobDetailFull({
   raw,
   jobId,
+  data,
   captureToken,
   viewerId,
   viewerRole,
@@ -209,6 +233,9 @@ async function PhilJobDetailFull({
 }: {
   raw: string | undefined;
   jobId: string;
+  /** The detail reads, already under way (started by the page beside the
+   *  shell header's read). Omitted → loaded here. */
+  data?: ReturnType<typeof loadJobDetailData>;
   captureToken: string | null;
   viewerId: string;
   viewerRole: string;
@@ -231,13 +258,7 @@ async function PhilJobDetailFull({
   // no task-state read (blocking or streamed), no job-control spine read, no
   // documents/services reads. Restore from git if structure returns.
   const [result, initialEvidence, tagsResult, initialContacts, initialMyInduction] =
-    await Promise.all([
-      loadJob(raw, jobId),
-      loadInitialEvidence(raw, jobId),
-      loadInitialTags(raw, jobId),
-      loadInitialContacts(raw, jobId),
-      loadInitialMyInduction(raw, jobId),
-    ]);
+    await (data ?? loadJobDetailData(raw, jobId));
 
   if (result.kind === "not_found" || result.kind === "forbidden") {
     return (
@@ -338,7 +359,7 @@ async function loadJob(cookieValue: string | undefined, jobId: string): Promise<
   const base = host ? `${proto}://${host}` : "http://localhost:3000";
 
   try {
-    const res = await fetch(`${base}/api/jobs?id=${encodeURIComponent(jobId)}`, {
+    const res = await inProcessFetch(`${base}/api/jobs?id=${encodeURIComponent(jobId)}`, {
       cache: "no-store",
       headers: cookieValue ? { cookie: `${SESSION_COOKIE}=${cookieValue}` } : undefined,
     });
@@ -379,7 +400,7 @@ async function loadInitialEvidence(
   const proto = h.get("x-forwarded-proto") ?? "http";
   const base = host ? `${proto}://${host}` : "http://localhost:3000";
   try {
-    const res = await fetch(`${base}/api/evidence?jobId=${encodeURIComponent(jobId)}`, {
+    const res = await inProcessFetch(`${base}/api/evidence?jobId=${encodeURIComponent(jobId)}`, {
       cache: "no-store",
       headers: cookieValue ? { cookie: `${SESSION_COOKIE}=${cookieValue}` } : undefined,
     });
@@ -420,7 +441,7 @@ async function loadInitialTags(
   const proto = h.get("x-forwarded-proto") ?? "http";
   const base = host ? `${proto}://${host}` : "http://localhost:3000";
   try {
-    const res = await fetch(`${base}/api/tags?jobId=${encodeURIComponent(jobId)}`, {
+    const res = await inProcessFetch(`${base}/api/tags?jobId=${encodeURIComponent(jobId)}`, {
       cache: "no-store",
       headers: cookieValue ? { cookie: `${SESSION_COOKIE}=${cookieValue}` } : undefined,
     });
@@ -445,7 +466,7 @@ async function loadInitialContacts(
   const proto = h.get("x-forwarded-proto") ?? "http";
   const base = host ? `${proto}://${host}` : "http://localhost:3000";
   try {
-    const res = await fetch(`${base}/api/contacts?jobId=${encodeURIComponent(jobId)}`, {
+    const res = await inProcessFetch(`${base}/api/contacts?jobId=${encodeURIComponent(jobId)}`, {
       cache: "no-store",
       headers: cookieValue ? { cookie: `${SESSION_COOKIE}=${cookieValue}` } : undefined,
     });
@@ -472,7 +493,7 @@ async function loadInitialMyInduction(
   const proto = h.get("x-forwarded-proto") ?? "http";
   const base = host ? `${proto}://${host}` : "http://localhost:3000";
   try {
-    const res = await fetch(
+    const res = await inProcessFetch(
       `${base}/api/job-inductions?jobId=${encodeURIComponent(jobId)}&mine=1`,
       {
         cache: "no-store",

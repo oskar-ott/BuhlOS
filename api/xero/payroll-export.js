@@ -44,6 +44,8 @@ function auditExport(user, action, batchId, summary, metadata) {
 }
 
 module.exports = async function handler(req, res) {
+  // The export stamps day files as exported: the exporter's next screens list afresh.
+  require('../_lib/time-entry-blobs').markHoursWriteOnResponse(req, res);
   const user = await requireAuth(req, res, { roles: ['admin'] });
   if (!user) return;
   // xero_connection = the Xero feature is on at all. Required for every route

@@ -27,18 +27,21 @@ const {
   diffOf,
   entryView,
 } = require('./_lib/time-entries');
+const { hoursReadOptions, markHoursWriteOnResponse } = require('./_lib/time-entry-blobs');
 const { idempotencyKeyFrom, findIdempotent, recordIdempotent } = require('./_lib/idempotency');
 
 // Job-less day types (owner-directed 2026-08-10): apprentice trade school +
 // paid leave days. The one server-side vocabulary — anything else stores null.
 const VALID_DAY_TYPES = ['tafe', 'sick', 'holiday'];
 const { append: appendAuditLog } = require('./_lib/audit-log');
+const { afterResponse } = require('./_lib/after-response');
 const { buildHoursAuditEntry } = require('./_lib/hours-audit');
 const { workPlaceName } = require('./_lib/work-places');
 
 module.exports = async (req, res) => {
   setNoCache(res);
   if (req.method === 'OPTIONS') return res.status(200).end();
+  markHoursWriteOnResponse(req, res); // "I just saved — show me" (time-entry-blobs.js)
 
   const user = await requireAuth(req, res);
   if (!user) return; // requireAuth already wrote 401
@@ -59,7 +62,7 @@ async function handleGet(req, res, user) {
       return res.status(403).json({ error: 'forbidden' });
     }
     const status = q.status || 'submitted';
-    const all = await listAllEntriesForApprovers({ status });
+    const all = await listAllEntriesForApprovers({ status, listing: hoursReadOptions(req) });
     const enriched = await enrichEntries(all, user);
     const visible = isAdminRole(user.role)
       ? enriched
@@ -245,14 +248,19 @@ async function handleCreate(req, res, user) {
   // and the journal live in separate stores (both best-effort, both
   // read-modify-write), so they run overlapped rather than back-to-back — the
   // submit response shouldn't pay for them twice.
-  await Promise.all([
+  //
+  // 2026-12: the day is already saved at this point, and these two rows were
+  // the larger half of how long "Saving…" stayed on a worker's phone. Where
+  // the platform can keep the function alive for them they run after the
+  // answer; anywhere else they are awaited as before (api/_lib/after-response).
+  await afterResponse(() => Promise.all([
     appendAudit(targetUserId, entry.id, auditAction, user.id, auditNote),
     entry.status === 'submitted'
       ? appendAuditLog(
           buildHoursAuditEntry({ action: 'hours.submitted', actor: user, entry: entryView(entry) }),
         ).catch(() => {})
       : null,
-  ]);
+  ]));
 
   return res.status(201).json({ entry: entryView(entry) });
 }
@@ -467,40 +475,45 @@ async function handlePatch(req, res, user) {
     }
     throw e;
   }
-  await appendAudit(
-    targetUserId,
-    updated.id,
-    transitioningToSubmitted ? 'submitted' : 'edited',
-    user.id,
-    null,
-    diffOf(existing, updated)
-  );
+  // The edit is saved; its audit rows follow the answer where the platform can
+  // hold the function open for them, and are awaited as before anywhere else
+  // (api/_lib/after-response.js — same rule as handleCreate).
+  await afterResponse(async () => {
+    await appendAudit(
+      targetUserId,
+      updated.id,
+      transitioningToSubmitted ? 'submitted' : 'edited',
+      user.id,
+      null,
+      diffOf(existing, updated)
+    );
 
-  // #390: a draft/rejected → submitted transition is a worker submission — write
-  // it to the canonical audit journal (the feed #220 reads + per-job history).
-  // rejected→submitted is a RESUBMIT (the worker fixed a rejected day);
-  // draft→submitted is a first submit. 2026-07-26 owner-directed: a content
-  // edit of a still-submitted entry journals hours.edited_while_submitted (it
-  // changes payroll-adjacent numbers the office may already have looked at).
-  // Best-effort after the write so a journal failure never affects the saved
-  // entry. A draft/rejected edit with no transition still writes nothing here.
-  if (transitioningToSubmitted) {
-    await appendAuditLog(
-      buildHoursAuditEntry({
-        action: wasRejected ? 'hours.resubmitted' : 'hours.submitted',
-        actor: user,
-        entry: entryView(updated),
-      }),
-    ).catch(() => {});
-  } else if (editedWhileSubmitted) {
-    await appendAuditLog(
-      buildHoursAuditEntry({
-        action: 'hours.edited_while_submitted',
-        actor: user,
-        entry: entryView(updated),
-      }),
-    ).catch(() => {});
-  }
+    // #390: a draft/rejected → submitted transition is a worker submission — write
+    // it to the canonical audit journal (the feed #220 reads + per-job history).
+    // rejected→submitted is a RESUBMIT (the worker fixed a rejected day);
+    // draft→submitted is a first submit. 2026-07-26 owner-directed: a content
+    // edit of a still-submitted entry journals hours.edited_while_submitted (it
+    // changes payroll-adjacent numbers the office may already have looked at).
+    // Best-effort after the write so a journal failure never affects the saved
+    // entry. A draft/rejected edit with no transition still writes nothing here.
+    if (transitioningToSubmitted) {
+      await appendAuditLog(
+        buildHoursAuditEntry({
+          action: wasRejected ? 'hours.resubmitted' : 'hours.submitted',
+          actor: user,
+          entry: entryView(updated),
+        }),
+      ).catch(() => {});
+    } else if (editedWhileSubmitted) {
+      await appendAuditLog(
+        buildHoursAuditEntry({
+          action: 'hours.edited_while_submitted',
+          actor: user,
+          entry: entryView(updated),
+        }),
+      ).catch(() => {});
+    }
+  });
 
   return res.status(200).json({ entry: entryView(updated) });
 }

@@ -29,7 +29,7 @@
 //   - everyone else: 403.
 
 const { readBlob, setNoCache } = require('./_lib/blob');
-const { listTimeEntryBlobs } = require('./_lib/time-entry-blobs'); // #935: paginated users/ walk
+const { listTimeEntryBlobs, readTimeEntryBlobs, hoursReadOptions } = require('./_lib/time-entry-blobs'); // #935: paginated users/ walk, shared reader
 const { readLeave, approvedLeaveByUserDate } = require('./_lib/leave');
 const { publicHolidaysInRange } = require('./_lib/public-holidays');
 const { requireAuth, isStaffRole, isAdminRole, isHoursTrackedWorker } = require('./_lib/auth');
@@ -113,7 +113,7 @@ module.exports = async (req, res) => {
   // payroll audit: 352 blobs under users/ and growing ~50 a week).
   let entryBlobs = [];
   try {
-    entryBlobs = await listTimeEntryBlobs();
+    entryBlobs = await listTimeEntryBlobs(hoursReadOptions(req));
   } catch (e) {
     return res.status(502).json({ error: 'blob list failed: ' + e.message });
   }
@@ -134,13 +134,7 @@ module.exports = async (req, res) => {
     : inRange;
 
   // Fetch in parallel
-  const fetched = await Promise.all(filteredBlobs.map(async b => {
-    try {
-      const r = await fetch(b.url + '?t=' + Date.now(), { cache: 'no-store' });
-      if (!r.ok) return null;
-      return await r.json();
-    } catch { return null; }
-  }));
+  const fetched = await readTimeEntryBlobs(filteredBlobs);
   let entries = fetched.filter(Boolean);
 
   // Visibility gate (LH): keep entries with at least one allocation on a visible job.

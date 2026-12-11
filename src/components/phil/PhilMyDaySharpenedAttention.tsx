@@ -23,15 +23,19 @@ export async function PhilMyDaySharpenedAttention({
   cookieValue,
   viewerId,
   entries,
+  calibrationsLoad,
   entriesFailed = false,
 }: {
   cookieValue: string | undefined;
   viewerId: string | null;
   entries: ReadonlyArray<TimeEntry>;
+  /** The held-gear read, already under way (the page starts it beside its
+   *  first wave instead of after it). Omitted → loaded here. */
+  calibrationsLoad?: ReturnType<typeof loadHeldCalibrations>;
   /** The entries read failed — rejected days are unknown, not absent. */
   entriesFailed?: boolean;
 }) {
-  const calibrations = await loadHeldCalibrations(cookieValue);
+  const calibrations = await (calibrationsLoad ?? loadHeldCalibrations(cookieValue));
   const items = buildPhilNeedsYou({ viewerId, entries, calibrations });
   return <PhilMyDayDoThisNow items={items} incomplete={entriesFailed} />;
 }

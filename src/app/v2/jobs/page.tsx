@@ -1,4 +1,4 @@
-import { inProcessFetch } from "../../../../api/_lib/in-process-api.js";
+import { inProcessFetch } from "@/lib/server/in-process";
 import { notFound, redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { AdminShell } from "@/components/admin/AdminShell";

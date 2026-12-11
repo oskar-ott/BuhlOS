@@ -40,7 +40,7 @@
 
 const { readBlob, setNoCache } = require('./_lib/blob');
 const { getCurrentUser, canManageJob, isClientRole } = require('./_lib/auth');
-const { listTimeEntryBlobs } = require('./_lib/time-entry-blobs'); // #935: paginated walk
+const { listTimeEntryBlobs, readTimeEntryBlobs, hoursReadOptions } = require('./_lib/time-entry-blobs'); // #935: paginated walk, shared reader
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_SINCE_DAYS = 30;
@@ -154,18 +154,12 @@ module.exports = async (req, res) => {
     try {
       // #935: fully paginated — the capped single page silently dropped hours
       // days from the feed once the store outgrew it.
-      blobs = (await listTimeEntryBlobs()).filter(b => {
+      blobs = (await listTimeEntryBlobs(hoursReadOptions(req))).filter(b => {
         const m = b.pathname.match(/\/time-entries\/(\d{4}-\d{2}-\d{2})\.json$/);
         return m && m[1] >= sinceDate;
       });
     } catch { /* swallow */ }
-    const entries = (await Promise.all(blobs.map(async b => {
-      try {
-        const r = await fetch(b.url + '?t=' + Date.now(), { cache: 'no-store' });
-        if (!r.ok) return null;
-        return await r.json();
-      } catch { return null; }
-    }))).filter(Boolean);
+    const entries = (await readTimeEntryBlobs(blobs)).filter(Boolean);
     for (const e of entries) {
       const hoursOnJob = (e.allocations || [])
         .filter(a => a.jobId === jobId)

@@ -36,6 +36,7 @@
 const { setNoCache } = require('./_lib/blob');
 const { requireAuth, isStaffRole } = require('./_lib/auth');
 const { computeDayPulse, sydneyToday } = require('./_lib/day-pulse');
+const { hoursReadOptions } = require('./_lib/time-entry-blobs');
 
 module.exports = async (req, res) => {
   setNoCache(res);
@@ -53,6 +54,6 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
   }
 
-  const pulse = await computeDayPulse(me, date);
+  const pulse = await computeDayPulse(me, date, hoursReadOptions(req));
   return res.status(200).json(pulse);
 };
