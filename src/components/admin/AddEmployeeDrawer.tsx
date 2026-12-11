@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, Copy, Link2, Search } from "lucide-react";
+import { Check, Link2, Search } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
 import { Button } from "@/components/ui/Button";
 import { StatusChip } from "@/components/ui/StatusChip";
@@ -14,7 +14,10 @@ import {
   isValidEmail,
   isValidAuMobile,
 } from "@/domains/employees/service";
+import { workerInviteMessage } from "@/domains/employees/invite-share";
+import { OFFICE_APP_NAME } from "@/naming/brand";
 import type { EmployeeRole, EmployeeRow } from "@/domains/employees/types";
+import { InviteLinkShare } from "./InviteLinkShare";
 
 export interface ActiveJobOption {
   id: string;
@@ -57,14 +60,13 @@ export function AddEmployeeDrawer({
   const [error, setError] = useState<string | null>(null);
   const [issuedLink, setIssuedLink] = useState<string | null>(null);
   const [issuedStatus, setIssuedStatus] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   function reset() {
     setStep(0);
     setFirstName(""); setLastName(""); setDisplayName(""); setEmail(""); setPhone("");
     setRole(null); setApprenticeYear(null); setJobIds([]); setJobSearch("");
     setNotes(""); setInviteNote(""); setSubmitting(false); setError(null);
-    setIssuedLink(null); setIssuedStatus(null); setCopied(false);
+    setIssuedLink(null); setIssuedStatus(null);
   }
   function close() { reset(); onClose(); }
 
@@ -108,24 +110,13 @@ export function AddEmployeeDrawer({
       : null;
     onCreated(res.data.row, link);
     if (sendInvite && link) {
-      // Keep the drawer open on the issued state so the admin can copy the link
+      // Keep the drawer open on the issued state so the admin can copy / send the link
       // (no fake email is sent when none is configured; on a send failure the
       // link is still a working fallback). issuedStatus drives the copy.
       setIssuedLink(link);
       setIssuedStatus(res.data.row.invite?.status ?? "sent");
     } else {
       close();
-    }
-  }
-
-  async function copyLink() {
-    if (!issuedLink) return;
-    try {
-      await navigator.clipboard.writeText(issuedLink);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
     }
   }
 
@@ -387,7 +378,7 @@ export function AddEmployeeDrawer({
         </div>
         {failed ? (
           <p className="rounded-card border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-            We couldn&rsquo;t send the invite email. Copy the link below and send it to the worker
+            We couldn&rsquo;t send the invite email. Send or copy the link below to the worker
             yourself — the link still works.
           </p>
         ) : (
@@ -397,18 +388,15 @@ export function AddEmployeeDrawer({
               : "Invite link created. Send it to the worker — they open it to set up BuhlOS:"}
           </p>
         )}
-        <div className="flex items-center gap-2">
-          <input
-            readOnly
-            value={issuedLink ?? ""}
-            className={cn(inputClass, "flex-1 font-mono text-xs")}
-            onFocus={(e) => e.currentTarget.select()}
+        {issuedLink ? (
+          <InviteLinkShare
+            link={issuedLink}
+            message={workerInviteMessage(firstName, issuedLink)}
+            title={`${OFFICE_APP_NAME} invite`}
+            phone={phone}
+            testId="invite-link-share"
           />
-          <Button size="sm" variant="secondary" onClick={copyLink}>
-            {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
-            {copied ? "Copied" : "Copy"}
-          </Button>
-        </div>
+        ) : null}
         <p className="flex items-center gap-1.5 text-xs text-text-muted">
           <Link2 aria-hidden="true" className="h-3.5 w-3.5" />
           Single-use · expires in 14 days. The worker confirms their details and sets a PIN.

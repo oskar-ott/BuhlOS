@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Copy, Link2, Pause, Play, XCircle } from "lucide-react";
+import { Copy, Link2, Pause, Play, Send, XCircle } from "lucide-react";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
 import { cn } from "@/lib/cn";
 import {
@@ -10,6 +10,9 @@ import {
   type SignupLinkView,
   type SignupRequestPublic,
 } from "@/domains/employees/signup";
+import { crewSignupMessage } from "@/domains/employees/invite-share";
+import { OFFICE_APP_NAME } from "@/naming/brand";
+import { isShareAbort, useCanShare } from "./InviteLinkShare";
 
 /**
  * Crew sign-up link panel (/employees, behind the `signup_link` flag): the
@@ -26,6 +29,8 @@ export function CrewSignupPanel() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Mobile view: Send opens the phone's share sheet (group chat, Messages…).
+  const canShare = useCanShare();
   // House rule: no window.confirm — destructive link actions arm on first
   // click ("Sure?") and fire on the second.
   const [armed, setArmed] = useState<"revoke" | "newlink" | null>(null);
@@ -83,6 +88,15 @@ export function CrewSignupPanel() {
     }
   }
 
+  async function sendLink() {
+    if (!link) return;
+    try {
+      await navigator.share({ title: `${OFFICE_APP_NAME} sign-up`, text: crewSignupMessage(link.url) });
+    } catch (err) {
+      if (!isShareAbort(err)) await copyLink();
+    }
+  }
+
   if (!loaded) {
     return (
       <Card aria-busy="true">
@@ -122,6 +136,16 @@ export function CrewSignupPanel() {
               >
                 {link.url}
               </code>
+              {canShare ? (
+                <button
+                  type="button"
+                  onClick={() => void sendLink()}
+                  data-testid="signup-link-send"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-card bg-brand-navy px-3 text-sm font-semibold text-white md:hidden"
+                >
+                  <Send className="h-4 w-4" aria-hidden /> Send
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={copyLink}
