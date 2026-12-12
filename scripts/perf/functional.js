@@ -119,16 +119,27 @@ const pageHtml = async (p, cookie) => { const r = await api(p, cookie); return {
   const savedShown = await page.locator('[data-testid="hours-panel-saved"]').count();
   const alertText = await page.locator('[role="alert"]').allInnerTexts().catch(() => []);
   check('failed save: "saved" is NOT shown', failed === 1 && savedShown === 0, `alert: ${JSON.stringify(alertText).slice(0, 120)}`);
-  const afterFail = await fetch(`${MOCK}/store/users/u_e1/time-entries/${today}.json`);
-  check('failed save: nothing was written', afterFail.status === 404);
+  // The Hours screen offers the latest working day, which on a weekend is not
+  // today — so look for any day file this worker gained since the store reset.
+  const recentDays = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date(Date.now() - i * 86400000)));
+  const browserPhaseStart = Date.now() - 45000;
+  const savedSince = async () => {
+    const out = [];
+    for (const d of recentDays) {
+      const e = await fetch(`${MOCK}/store/users/u_e1/time-entries/${d}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (e && e.submittedAt && Date.parse(e.submittedAt) >= browserPhaseStart) out.push(e);
+    }
+    return out;
+  };
+  check('failed save: nothing was written', (await savedSince()).length === 0);
   const btn = page.locator('[data-testid="hours-log-primary"]');
   if (await btn.count()) { await btn.click({ noWaitAfter: true }); }
   else { const retry = page.getByRole('button', { name: /try again|retry|save/i }).first(); await retry.click({ noWaitAfter: true }); }
   let retried = false;
   try { await page.waitForSelector('[data-testid="hours-panel-saved"]', { timeout: 60000 }); retried = true; } catch { /* */ }
   check('retry after the failure saves and shows "saved"', retried);
-  const afterRetry = await fetch(`${MOCK}/store/users/u_e1/time-entries/${today}.json`).then((r) => r.json()).catch(() => null);
-  check('retry: exactly the day file exists, submitted', afterRetry && afterRetry.status === 'submitted');
+  const afterRetry = await savedSince();
+  check('retry: exactly one day file was written, submitted', afterRetry.length === 1 && afterRetry[0].status === 'submitted', afterRetry.map((e) => e.date).join(','));
   await page.unroute('**/api/time-entries**');
   await page.locator('nav a[href="/phil/jobs"]').first().click({ noWaitAfter: true });
   await page.waitForSelector('[data-testid="phil-jobs-all"]', { timeout: 60000 });
