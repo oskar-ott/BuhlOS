@@ -20,6 +20,7 @@ const { appendActivity } = require('./_lib/activity');
 module.exports = async (req, res) => {
   setNoCache(res);
   if (req.method === 'OPTIONS') return res.status(200).end();
+  require('./_lib/time-entry-blobs').markHoursWriteOnResponse(req, res); // "I just saved — show me"
   if (req.method !== 'POST') return res.status(405).json({ error: 'method not allowed' });
 
   const user = await requireAuth(req, res);

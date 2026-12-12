@@ -92,7 +92,7 @@ const {
   contractCentsOf, computeStage, jobTotals, itemsOf, itemsSummary, lineAmountCents,
 } = require('./_lib/customer-invoices/amounts');
 const billable = require('./_lib/customer-invoices/billable');
-const { listTimeEntryBlobs, fetchTimeEntries } = require('./_lib/time-entry-blobs');
+const { listTimeEntryBlobs, fetchTimeEntries, hoursReadOptions } = require('./_lib/time-entry-blobs');
 const { readCostRates, historyFor, effectiveCostRate } = require('./_lib/cost-rates');
 const { buildWorkerLabeller } = require('./_lib/worker-names');
 const supplierInvoiceStore = require('./_lib/invoices/store');
@@ -571,7 +571,7 @@ async function chosenClient(sql, contactId, existing) {
 /** The job's hours and materials, read once (the slow part: every source is a
  *  walk or a query). Each source answers `available: false` rather than
  *  failing the request. */
-async function jobSources(sql, tenant, job, me) {
+async function jobSources(sql, tenant, job, me, listing) {
   const [supplierInvoices, ledger] = await Promise.all([
     isFlagEnabled('invoice_capture', me),
     isFlagEnabled('job_materials_spend', me),
@@ -580,7 +580,7 @@ async function jobSources(sql, tenant, job, me) {
     job, sql, tenantId: tenant.id,
     flags: { supplierInvoices, ledger },
     deps: {
-      timeEntries: async () => fetchTimeEntries(await listTimeEntryBlobs()),
+      timeEntries: async () => fetchTimeEntries(await listTimeEntryBlobs(listing)),
       costRates: readCostRates,
       historyFor,
       effectiveCostRate,
@@ -822,7 +822,7 @@ async function handler(req, res) {
       if (!job) return res.status(404).json({ error: 'job_not_found' });
       const excludeInvoiceId = uuid.safeParse(q.invoiceId).success ? q.invoiceId : null;
       const [sources, rows, prefs] = await Promise.all([
-        jobSources(sql, tenant, job, me),
+        jobSources(sql, tenant, job, me, hoursReadOptions(req)),
         store.listJobInvoices(sql, tenant.id, job.id),
         store.getPrefs(sql, tenant.id),
       ]);

@@ -1,4 +1,4 @@
-import { inProcessFetch } from "../../../../../api/_lib/in-process-api.js";
+import { inProcessFetch } from "@/lib/server/in-process";
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -118,26 +118,40 @@ export default async function AdminJobInterfacePage({ params }: PageParams) {
     redirect("/v2/login");
   }
   const canBuild = canAccessSurface(session.role, "admin");
-  // The materials spend ledger is an admin-tier launch-gate (dark by default).
-  const materialsEnabled = canBuild && (await isFlagEnabled("job_materials_spend", session));
-  // Supplier-invoice capture is an admin-tier launch-gate (dark): when off the
-  // hub renders no card, no count and makes no fetch — no trace at all.
-  const invoicesEnabled = canBuild && (await isFlagEnabled("invoice_capture", session));
-  // Customer stage invoices (owner pull 2026-11-22) — admin-tier launch-gate,
-  // dark: when off the hub renders no card and makes no fetch.
-  const customerInvoicesEnabled =
-    canBuild && (await isFlagEnabled("customer_invoices", session));
-  // BuhlOS job numbers (#1152, dark): the office can give a job that has no
-  // number its number, once. Off = no trace on the hero.
-  const jobNumbersEnabled = canBuild && (await isFlagEnabled("job_code_auto", session));
-  // Recent purchases (owner pull 2026-10-04): for EVERYONE who can open this
-  // page — a leading hand sees what was bought, the office also sees the
-  // money (the route only sends amounts to the office tier). Reads the
-  // confirmed supplier invoices, so it rides invoice_capture being on.
-  const purchasesEnabled =
-    (await isFlagEnabled("job_purchases", session)) && (await isFlagOn("invoice_capture"));
+  // The gates and the job itself are independent reads, so they go out in one
+  // wave: the page used to ask for each flag in turn and only then for the job.
+  //   materials  — the materials spend ledger, admin-tier launch-gate (dark by default).
+  //   invoices   — supplier-invoice capture, admin-tier launch-gate (dark): when off
+  //                the hub renders no card, no count and makes no fetch — no trace at all.
+  //   customer   — customer stage invoices (owner pull 2026-11-22), admin-tier
+  //                launch-gate, dark: when off the hub renders no card and makes no fetch.
+  //   numbers    — BuhlOS job numbers (#1152, dark): the office can give a job that
+  //                has no number its number, once. Off = no trace on the hero.
+  //   purchases  — recent purchases (owner pull 2026-10-04): for EVERYONE who can open
+  //                this page — a leading hand sees what was bought, the office also sees
+  //                the money (the route only sends amounts to the office tier). Reads the
+  //                confirmed supplier invoices, so it rides invoice_capture being on.
+  const adminFlag = (key: Parameters<typeof isFlagEnabled>[0]) =>
+    canBuild ? isFlagEnabled(key, session) : Promise.resolve(false);
+  const [
+    materialsEnabled,
+    invoicesEnabled,
+    customerInvoicesEnabled,
+    jobNumbersEnabled,
+    purchasesFlag,
+    invoiceCaptureOn,
+    base,
+  ] = await Promise.all([
+    adminFlag("job_materials_spend"),
+    adminFlag("invoice_capture"),
+    adminFlag("customer_invoices"),
+    adminFlag("job_code_auto"),
+    isFlagEnabled("job_purchases", session),
+    isFlagOn("invoice_capture"),
+    requestBase(),
+  ]);
+  const purchasesEnabled = purchasesFlag && invoiceCaptureOn;
 
-  const base = await requestBase();
   const result = await loadJob(base, raw, jobId);
 
   if (result.kind === "not_found" || result.kind === "forbidden") {

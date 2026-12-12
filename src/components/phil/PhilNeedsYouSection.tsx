@@ -31,12 +31,16 @@ export async function PhilNeedsYouSection({
   cookieValue,
   viewerId,
   entries,
+  calibrationsLoad,
 }: {
   cookieValue: string | undefined;
   viewerId: string | null;
   entries: ReadonlyArray<TimeEntry>;
+  /** The held-gear read, already under way (the page starts it beside its
+   *  first wave instead of after it). Omitted → loaded here. */
+  calibrationsLoad?: ReturnType<typeof loadHeldCalibrations>;
 }) {
-  const calibrations = await loadHeldCalibrations(cookieValue);
+  const calibrations = await (calibrationsLoad ?? loadHeldCalibrations(cookieValue));
   const items = buildPhilNeedsYou({ viewerId, entries, calibrations });
   return <PhilNeedsYouFeed items={items} />;
 }

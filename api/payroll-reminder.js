@@ -36,7 +36,7 @@
 //   "11.5h pending · oldest from Mon 11 May"
 //   tap → /hours/approvals
 
-const { listTimeEntryBlobs } = require('./_lib/time-entry-blobs'); // #935: paginated walk
+const { listTimeEntryBlobs, readTimeEntryBlobs } = require('./_lib/time-entry-blobs'); // #935: paginated walk, shared reader
 const { readBlob, setNoCache } = require('./_lib/blob');
 const { isFlagOn } = require('./_lib/feature-flags');
 const { requireCron } = require('./_lib/cron-auth');
@@ -113,13 +113,7 @@ module.exports = async (req, res) => {
       const m = b.pathname.match(/\/time-entries\/(\d{4}-\d{2}-\d{2})\.json$/);
       return m && inWindow(m[1]);
     });
-    entries = (await Promise.all(blobs.map(async b => {
-      try {
-        const rr = await fetch(b.url + '?t=' + Date.now(), { cache: 'no-store' });
-        if (!rr.ok) return null;
-        return await rr.json();
-      } catch { return null; }
-    }))).filter(Boolean);
+    entries = (await readTimeEntryBlobs(blobs)).filter(Boolean);
   } catch (e) {
     console.error('payroll-reminder: blob walk failed', e);
   }

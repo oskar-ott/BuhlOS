@@ -89,14 +89,12 @@ function realDeps() {
 async function readJobDetailProjection(jobId, deps = realDeps()) {
   const { readBlob, writeBlob, blobUploadedAt } = deps;
 
-  const uploadedAt = await blobUploadedAt(DETAIL_SOURCE_KEY);
-
-  let stored = null;
-  try {
-    stored = await readBlob(detailKey(jobId), null);
-  } catch {
-    stored = null; // corrupt/unreadable → rebuild
-  }
+  // The source stamp and the stored projection are independent reads — one
+  // round trip, not two in a row (same as readJobsSummary).
+  const [uploadedAt, stored] = await Promise.all([
+    blobUploadedAt(DETAIL_SOURCE_KEY),
+    readBlob(detailKey(jobId), null).catch(() => null), // corrupt/unreadable → rebuild
+  ]);
 
   const fresh =
     stored &&

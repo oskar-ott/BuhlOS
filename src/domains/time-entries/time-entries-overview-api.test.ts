@@ -150,6 +150,9 @@ function seedEntry(userId: string, date: string) {
 }
 
 beforeEach(() => {
+  // The shared hours reader keeps a listing and proven file contents between
+  // calls (api/_lib/time-entry-blobs.js); each test starts it empty.
+  (requireFromHere("../../../api/_lib/time-entry-blobs.js") as { __resetForTests?: () => void }).__resetForTests?.();
   process.env.SESSION_SECRET = "test-session-secret-long-enough";
   process.env.BLOB_READ_WRITE_TOKEN = "test-token";
   blob = new Map<string, unknown>([
@@ -235,7 +238,7 @@ beforeEach(() => {
     vi.fn(async (url: string) => {
       const pathname = decodeURIComponent(new URL(url).pathname.slice(1));
       const value = blob.get(pathname);
-      return { ok: value !== undefined, json: async () => clone(value) };
+      return { ok: value !== undefined, json: async () => clone(value), text: async () => JSON.stringify(value) };
     })
   );
 

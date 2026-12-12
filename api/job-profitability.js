@@ -53,7 +53,7 @@ const { readBlob, setNoCache } = require('./_lib/blob');
 const { requireAuth, isAdminRole } = require('./_lib/auth');
 const { readCostRates, historyFor, effectiveCostRate } = require('./_lib/cost-rates');
 const { computeJobProfitability, buildBudgetLines } = require('./_lib/job-profitability');
-const { listTimeEntryBlobs, fetchTimeEntries } = require('./_lib/time-entry-blobs');
+const { listTimeEntryBlobs, fetchTimeEntries, hoursReadOptions } = require('./_lib/time-entry-blobs');
 const { isFlagEnabled } = require('./_lib/feature-flags');
 const { readLedger, summariseLedger } = require('./_lib/job-materials');
 const { getDb } = require('./_lib/supabase-db');
@@ -113,7 +113,7 @@ module.exports = async (req, res) => {
   const labourRows = [];
   let pendingHours = 0;
   try {
-    const entries = await fetchTimeEntries(await listTimeEntryBlobs());
+    const entries = await fetchTimeEntries(await listTimeEntryBlobs(hoursReadOptions(req)));
     for (const e of entries) {
       if (!e || (e.status !== 'approved' && e.status !== 'submitted')) continue;
       const hrs = (e.allocations || [])

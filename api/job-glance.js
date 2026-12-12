@@ -39,7 +39,7 @@
 
 const { readBlob, setNoCache } = require('./_lib/blob');
 const { requireAuth, canWrite, isAdminRole, isClientRole } = require('./_lib/auth');
-const { listTimeEntryBlobsForDate } = require('./_lib/time-entry-blobs'); // #935: paginated walk
+const { listTimeEntryBlobsForDate, readTimeEntryBlobs, hoursReadOptions } = require('./_lib/time-entry-blobs'); // #935: paginated walk, shared reader
 
 function sydneyToday() {
   return new Intl.DateTimeFormat('en-CA', {
@@ -134,16 +134,10 @@ module.exports = async (req, res) => {
     }
 
     // Crew on site (excluding me) — paginated walk (#935), never the silent cap.
-    const blobs = await listTimeEntryBlobsForDate(today);
-    const others = await Promise.all(blobs.map(async b => {
-      // Skip my own blob; we already read it.
-      if (b.pathname === `users/${me.id}/time-entries/${today}.json`) return null;
-      try {
-        const rr = await fetch(b.url + '?t=' + Date.now(), { cache: 'no-store' });
-        if (!rr.ok) return null;
-        return await rr.json();
-      } catch { return null; }
-    }));
+    // Skip my own blob; we already read it.
+    const blobs = (await listTimeEntryBlobsForDate(today, hoursReadOptions(req)))
+      .filter(b => b.pathname !== `users/${me.id}/time-entries/${today}.json`);
+    const others = await readTimeEntryBlobs(blobs);
     const seenUsers = new Set();
     for (const e of others) {
       if (!e || !e.userId) continue;

@@ -108,6 +108,9 @@ function setEntry(userId: string, date: string, status: string, totalHours: numb
 const SUB = [{ endpoint: "https://push.example/x", keys: { p256dh: "k", auth: "a" } }];
 
 beforeEach(() => {
+  // The shared hours reader keeps a listing and proven file contents between
+  // calls (api/_lib/time-entry-blobs.js); each test starts it empty.
+  (requireFromHere("../../../api/_lib/time-entry-blobs.js") as { __resetForTests?: () => void }).__resetForTests?.();
   process.env.SESSION_SECRET = "test-session-secret-long-enough";
   process.env.BLOB_READ_WRITE_TOKEN = "test-token";
   delete process.env.CRON_SECRET; // no secret configured → cron calls allowed
@@ -194,8 +197,8 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (url: string) => {
       const key = String(url).replace(/^memory:\/\//, "").replace(/\?.*$/, "");
-      if (!blob.has(key)) return { ok: false, json: async () => null };
-      return { ok: true, json: async () => clone(blob.get(key)) };
+      if (!blob.has(key)) return { ok: false, json: async () => null, text: async () => "" };
+      return { ok: true, json: async () => clone(blob.get(key)), text: async () => JSON.stringify(blob.get(key)) };
     })
   );
 

@@ -25,6 +25,7 @@
 const { readBlob, setNoCache } = require('./_lib/blob');
 const { requireAuth, isAdminRole } = require('./_lib/auth');
 const { listAllEntriesForApprovers } = require('./_lib/time-entries');
+const { hoursReadOptions } = require('./_lib/time-entry-blobs');
 const { buildWorkerLabeller } = require('./_lib/worker-names');
 
 module.exports = async (req, res) => {
@@ -43,7 +44,7 @@ module.exports = async (req, res) => {
   let all, usersBlob, empBlob;
   try {
     [all, usersBlob, empBlob] = await Promise.all([
-      listAllEntriesForApprovers({ statuses: ['submitted', 'approved'] }),
+      listAllEntriesForApprovers({ statuses: ['submitted', 'approved'], listing: hoursReadOptions(req) }),
       readBlob('users.json', { users: [] }),
       readBlob('employees.json', { employees: [] }),
     ]);

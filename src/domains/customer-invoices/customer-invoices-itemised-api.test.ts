@@ -129,6 +129,7 @@ beforeEach(() => {
   });
   mock(entriesPath, {
     listTimeEntryBlobs: async () => [],
+    hoursReadOptions: () => ({ maxAgeMs: 30_000, notBefore: 0 }),
     fetchTimeEntries: async () => {
       if (entriesFail) throw new Error("blob store down");
       return clone(entries);

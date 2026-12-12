@@ -13,6 +13,7 @@ import { PhilOfflineLink } from "@/components/phil/PhilOfflineLink";
 import {
   PhilNeedsYouSection,
   PhilNeedsYouSectionFallback,
+  loadHeldCalibrations,
 } from "@/components/phil/PhilNeedsYouSection";
 import { PhilNotice } from "@/components/phil/ui/PhilNotice";
 import { RefreshButton } from "@/components/ui/RefreshButton";
@@ -134,6 +135,12 @@ export default async function MyDayPage({
   // The sharpened-chrome flags ride the same parallel wave (cached flags.json
   // reads, not per-page blob round-trips). Resolved server-side; only booleans
   // reach the client (docs/feature-flags.md).
+  // The held-gear read feeds only the streamed "Needs you" section, and used to
+  // start when that section rendered — after this whole wave. It depends on
+  // none of it, so it starts here (2026-12; it never rejects — a failed read
+  // is an empty list, as before).
+  const calibrationsLoad = loadHeldCalibrations(raw);
+
   const [{ todayEntry, recentEntries, fetchError }, assignedJobs, profile, sharpenedFlags, receiptsOn, stockOn] =
     await Promise.all([
       loadEntries(raw, fixDate),
@@ -318,6 +325,7 @@ export default async function MyDayPage({
               cookieValue={raw}
               viewerId={session.userId ?? null}
               entries={recentEntries}
+              calibrationsLoad={calibrationsLoad}
               entriesFailed={Boolean(fetchError)}
             />
           </Suspense>
@@ -434,6 +442,7 @@ export default async function MyDayPage({
             cookieValue={raw}
             viewerId={session.userId ?? null}
             entries={recentEntries}
+            calibrationsLoad={calibrationsLoad}
           />
         </Suspense>
       </div>

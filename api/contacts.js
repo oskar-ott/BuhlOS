@@ -22,7 +22,7 @@
 // admin edits contacts while the job blob is being mutated for other
 // reasons. (One-line comment per the brief's storage-choice ask.)
 
-const { readBlob, writeBlob, setNoCache } = require('./_lib/blob');
+const { readBlob, readBlobIfPresent, writeBlob, setNoCache } = require('./_lib/blob');
 const { requireAuth, canWrite, isAdminRole, isClientRole } = require('./_lib/auth');
 const { append: appendAuditLog } = require('./_lib/audit-log');
 
@@ -139,7 +139,10 @@ module.exports = async (req, res) => {
 
   // ── GET ─────────────────────────────────────────────────────────────
   if (req.method === 'GET') {
-    const data = await readBlob(KEY, { contacts: [] });
+    // Most jobs have no contacts file. For a list on a screen, "not found" from
+    // the file's own address is the answer — no listing to confirm it (~1 s on
+    // every field job screen). The writes below keep the confirmed read.
+    const data = (await readBlobIfPresent(KEY)) || { contacts: [] };
     const cat = (req.query && req.query.category) || '';
     if (cat === 'project' || cat === 'supplier') {
       // Filter to a single category — used by the admin Contacts tab so

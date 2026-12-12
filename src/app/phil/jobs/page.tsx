@@ -1,3 +1,4 @@
+import { inProcessFetch } from "@/lib/server/in-process";
 import { redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { PhilShell } from "@/components/phil/PhilShell";
@@ -153,7 +154,7 @@ async function loadJobs(cookieValue: string | undefined): Promise<{
     // site" chips. The enrichment fails soft server-side (api/jobs.js): on a
     // bad read the core job still returns with zeroed stats, so the list keeps
     // working and the chips just don't render.
-    const res = await fetch(`${base}/api/jobs?withStats=1`, {
+    const res = await inProcessFetch(`${base}/api/jobs?withStats=1`, {
       cache: "no-store",
       headers: cookieValue ? { cookie: `${SESSION_COOKIE}=${cookieValue}` } : undefined,
     });

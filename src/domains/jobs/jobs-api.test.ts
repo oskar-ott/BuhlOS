@@ -167,6 +167,9 @@ beforeEach(() => {
       readBlob: vi.fn(async (key: string, fallback: unknown) =>
         blob.has(key) ? clone(blob.get(key)) : fallback
       ),
+      // The stats cards read their optional files with this (a missing file
+      // answers null, no listing) — api/jobs.js readOptional.
+      readBlobIfPresent: vi.fn(async (key: string) => (blob.has(key) ? clone(blob.get(key)) : null)),
       writeBlob: (writeBlobMock = vi.fn(async (key: string, data: unknown) => {
         blob.set(key, clone(data));
       })),

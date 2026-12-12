@@ -605,9 +605,20 @@ function setNoCache(res) {
 // as "can't confirm" → rebuild/fallback). Used by the jobs-summary read path to
 // validate a derived projection against its source jobs.json without paying the
 // multi-MB monolith fetch on the hot path.
-async function blobUploadedAt(key) {
+// Callers that ask at the same moment share one list() (a page load fires
+// several handlers that each validate the jobs summary). Nothing is kept once
+// it answers — every later call still asks the store afresh.
+const _inflightUploadedAt = new Map();
+function blobUploadedAt(key) {
+  const pending = _inflightUploadedAt.get(key);
+  if (pending) return pending;
+  const p = _blobUploadedAt(key).finally(() => _inflightUploadedAt.delete(key));
+  _inflightUploadedAt.set(key, p);
+  return p;
+}
+async function _blobUploadedAt(key) {
   try {
-    const { blobs } = await list({ prefix: key, token: token() });
+    const { blobs } = await (_overrides.list || list)({ prefix: key, token: token() });
     const match = blobs.find(b => b.pathname === key);
     if (!match || match.uploadedAt == null) return null;
     // Normalise to an ISO string so callers compare like-for-like regardless of

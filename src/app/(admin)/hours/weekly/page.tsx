@@ -1,4 +1,4 @@
-import { inProcessFetch } from "../../../../../api/_lib/in-process-api.js";
+import { inProcessFetch } from "@/lib/server/in-process";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";

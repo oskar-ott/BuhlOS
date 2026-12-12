@@ -35,6 +35,14 @@ const HANDLERS = {
   'payroll-runs': () => require('../payroll-runs'),
   'job-hours': () => require('../job-hours'),
   evidence: () => require('../evidence'),
+  // 2026-12 (docs/performance/load-time-plan-2026-12.md, P4): the field job
+  // screen and the two office hours screens still called these over the network
+  // — one more function (and its own cold start) per call.
+  tags: () => require('../tags'),
+  contacts: () => require('../contacts'),
+  'job-inductions': () => require('../job-inductions'),
+  leave: () => require('../leave'),
+  'time-entries-export': () => require('../time-entries-export'),
 };
 
 /** `/api/<name>` → the handler key, or null. */

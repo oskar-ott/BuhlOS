@@ -1,4 +1,4 @@
-const { readBlob, writeBlob, deleteBlob, setNoCache } = require('./_lib/blob');
+const { readBlob, readBlobIfPresent, writeBlob, deleteBlob, setNoCache } = require('./_lib/blob');
 const { tagsFromBlob } = require('./_lib/tags-store');
 const { requireAuth, getCurrentUser, canManageJob, isLeadingHandRole, canViewDraftJobs, canViewArchivedJobs, isFieldRole, isClientRole, isAdminRole, isOwnerRole } = require('./_lib/auth');
 const { redactJobForViewer } = require('./_lib/job-redaction');
@@ -133,6 +133,18 @@ async function loadCrewCountByJob() {
 // chips and Test&tag card into a fabricated "all clear"). One blob read per
 // job; fine at both the list and single-job scale. Fails soft per job — the
 // caller still gets the core job with stats absent rather than a 500.
+// The stats cards read five files that most jobs never have (tags, ITPs, the
+// plans index, RFIs, and the one global material-requests list). readBlob
+// confirms each absence with a list() round trip — about a second each, and
+// the office jobs list paid it for every job on every load (measured on the
+// production-shaped stack: 49 list calls for 16 jobs). A 404 on the file's own
+// address is the same answer for a count on a card, without the list. Display
+// only: nothing here decides a write.
+async function readOptional(key, fallback) {
+  const v = await readBlobIfPresent(key);
+  return v == null ? fallback : v;
+}
+
 async function enrichJobsWithStats(jobs, crewCountByJob) {
   // Deliver-card counts (Job Builder redesign follow-up): material requests
   // live in ONE global blob, so read it once per enrichment — not per job —
@@ -140,7 +152,7 @@ async function enrichJobsWithStats(jobs, crewCountByJob) {
   // delivered + cancelled are done) per job. Fail-soft to an empty map.
   const openMaterialsByJob = {};
   try {
-    const mr = await readBlob('material-requests.json', { requests: [] });
+    const mr = await readOptional('material-requests.json', { requests: [] });
     for (const r of (mr && Array.isArray(mr.requests) ? mr.requests : [])) {
       if (!r || !r.jobId) continue;
       if (r.status === 'requested' || r.status === 'approved' || r.status === 'ordered') {
@@ -166,19 +178,19 @@ async function enrichJobsWithStats(jobs, crewCountByJob) {
     try {
       const [d, tagsBlob, itpsBlob, plansBlob, rfisBlob] = await Promise.all([
         readBlob(`jobs/${j.id}/data.json`, { dwellings: {}, snags: [] }),
-        readBlob(`jobs/${j.id}/tags.json`, { tags: [] }).catch(() => ({ tags: [] })),
+        readOptional(`jobs/${j.id}/tags.json`, { tags: [] }).catch(() => ({ tags: [] })),
         // E1a: per-job ITP instances live on a separate blob, not on
         // data.json — see api/job-itps.js. Missing blob (no ITPs ever
         // attached) falls back to { instances: [] }.
-        readBlob(`jobs/${j.id}/itps.json`, { instances: [] }).catch(() => ({ instances: [] })),
+        readOptional(`jobs/${j.id}/itps.json`, { instances: [] }).catch(() => ({ instances: [] })),
         // E2: per-job plan/spec index lives on its own blob — see
         // api/plans.js. Missing blob (no plans uploaded yet) falls back to
         // { plans: [] } so statsDocumentsCurrent reads as 0 not a reject.
-        readBlob(`jobs/${j.id}/plans-index.json`, { plans: [] }).catch(() => ({ plans: [] })),
+        readOptional(`jobs/${j.id}/plans-index.json`, { plans: [] }).catch(() => ({ plans: [] })),
         // Deliver-card RFI count: per-job register (api/rfis.js). Rides the
         // same parallel fan-out, so wall-clock cost ≈ unchanged. Missing blob
         // (no RFIs raised) falls back to { rfis: [] }.
-        readBlob(`jobs/${j.id}/rfis.json`, { rfis: [] }).catch(() => ({ rfis: [] })),
+        readOptional(`jobs/${j.id}/rfis.json`, { rfis: [] }).catch(() => ({ rfis: [] })),
       ]);
       const stats = computeJobStats(j, d);
       let expiredTags = 0, expiringTags = 0;

@@ -91,6 +91,9 @@ async function call(opts: {
 }
 
 beforeEach(() => {
+  // The shared hours reader keeps a listing and proven file contents between
+  // calls (api/_lib/time-entry-blobs.js); each test starts it empty.
+  (requireFromHere("../../../api/_lib/time-entry-blobs.js") as { __resetForTests?: () => void }).__resetForTests?.();
   process.env.SESSION_SECRET = "test-session-secret-long-enough";
   blob = new Map<string, unknown>();
   blob.set("jobs.json", {
@@ -223,8 +226,8 @@ beforeEach(() => {
       const key = String(url)
         .replace(/^memory:\/\//, "")
         .replace(/\?.*$/, "");
-      if (!blob.has(key)) return { ok: false, json: async () => null };
-      return { ok: true, json: async () => clone(blob.get(key)) };
+      if (!blob.has(key)) return { ok: false, json: async () => null, text: async () => "" };
+      return { ok: true, json: async () => clone(blob.get(key)), text: async () => JSON.stringify(blob.get(key)) };
     })
   );
 
